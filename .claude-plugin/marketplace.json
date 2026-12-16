@@ -1,0 +1,14 @@
+{
+  "name": "handoff-kit",
+  "description": "The handoff workflow: Claude Chat plans, Claude Code runs, a reviewer checks, you approve.",
+  "owner": {
+    "name": "handoff-kit contributors"
+  },
+  "plugins": [
+    {
+      "name": "handoff",
+      "source": "./plugin",
+      "description": "Claude Chat writes the prompt, Claude Code runs it, a reviewer checks the diff, you approve."
+    }
+  ]
+}

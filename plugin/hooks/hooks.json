@@ -1,0 +1,16 @@
+{
+  "description": "While a handoff run waits on a permission dialog, write that to .handoff/status. Display only — never approves or denies.",
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/handoff-permission-wait.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

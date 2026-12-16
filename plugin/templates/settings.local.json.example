@@ -1,0 +1,70 @@
+// .claude/settings.local.json — what Claude Code may run WITHOUT asking you each time.
+//
+// ⚠️ This file has comments (lines starting with //). Real JSON does not allow comments,
+//    so /handoff-init removes them when it creates .claude/settings.local.json.
+//    The full line-by-line explanation, in Hebrew, is in docs/04-permissions.he.md.
+//
+// Why "local": this file is NOT committed to git (it is in .gitignore). Permissions belong to
+// one machine and one person. What is committed is .claude/settings.json — and it holds only
+// "deny" (things that are never allowed, for anyone).
+//
+// Rule of thumb: allow what READS, or what writes only inside the project and can be undone
+// with git. Everything else keeps asking.
+{
+  "permissions": {
+    "allow": [
+      // Read, edit and create files inside the project. Every change is visible in `git diff`.
+      "Read",
+      "Edit",
+      "Write",
+
+      // Run the project's own scripts and tests (whatever is in package.json "scripts").
+      "Bash(npm test*)",
+      "Bash(npm run *)",
+
+      // Plain Node — runs the stats script and its test.
+      "Bash(node scripts/*)",
+      "Bash(node --test*)",
+      "Bash(node --check*)",
+
+      // git, read-only: look at changes and history. Cannot change anything.
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git ls-files*)",
+      "Bash(git rev-parse*)",
+
+      // git, writing: stage and commit. A commit can be undone; nothing leaves the machine.
+      "Bash(git add *)",
+      "Bash(git commit *)",
+
+      // Push — ONLY to origin main, and only if you said yes to that in /handoff-init.
+      // Force-push is blocked anyway in settings.json ("deny"). Remove this line if you
+      // prefer to push by yourself.
+      "Bash(git push origin main)",
+
+      // Small read-only shell tools the handoff skill uses: time, reading files, file age.
+      "Bash(date*)",
+      "Bash(cat *)",
+      "Bash(grep*)",
+      "Bash(ls*)",
+      "Bash(wc*)",
+      "Bash(head*)",
+      "Bash(tail*)",
+      "Bash(sed -n*)",
+      "Bash(stat*)",
+
+      // Create folders (.handoff/done and similar). Cannot delete anything.
+      "Bash(mkdir*)",
+
+      // The handoff skill's own bookkeeping: write the heartbeat line and the lock, delete the
+      // lock at the end, move a finished prompt from queue/ to done/. Narrow on purpose:
+      // rm and mv only on those exact paths.
+      "Bash(echo *)",
+      "Bash(printf *)",
+      "Bash(rm .handoff/lock)",
+      "Bash(mv .handoff/queue/*)"
+    ]
+  }
+}
