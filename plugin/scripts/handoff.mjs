@@ -28,7 +28,7 @@ import {
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const VERSION = "1.3.1";
+export const VERSION = "1.3.2";
 export const ABANDONED_SEC = 1800; // a lock with no heartbeat for 30 min is abandoned
 export const BUSY_DELAY_SEC = 120;
 export const IDLE_DELAYS_SEC = [600, 1200, 2400, 3600];
@@ -469,7 +469,6 @@ export function stop(root, env = process.env) {
   if (lock === null) out.push("מנעול: אין");
   else if (lock.session && lock.session === me) {
     unlinkSync(H(root, "lock"));
-    writeStatus(root, `${lock.id ?? "—"} · נעצר (handoff-stop) · ${clock()}`);
     out.push(`מנעול: שוחרר (${lock.id ?? "?"})`);
   } else out.push("מנעול: של סשן אחר — לא נגעתי"); // taking an abandoned lock is for the session that starts a run
   const today = stamp().slice(0, 10);
@@ -480,6 +479,10 @@ export function stop(root, env = process.env) {
   out.push(`בתור: ${q.text}`);
   for (const id of q.pending) out.push(`שים לב: ${id} ממתין, ולא ירוץ עד שתפעיל את הלולאה מחדש.`);
   out.push("להפעלה מחדש: /loop /handoff:handoff-next");
+  // Visible to Claude Chat: it reads .handoff/status before writing to the queue. The next run that
+  // takes the lock overwrites this line; an idle tick (nothing picked) leaves it.
+  writeStatus(root, `לולאה נעצרה · ${clock().slice(0, 5)}`);
+  out.push("סטטוס: לולאה נעצרה");
   return out;
 }
 

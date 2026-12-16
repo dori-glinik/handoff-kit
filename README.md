@@ -10,6 +10,18 @@ A file-based workflow for **Claude Chat (architect) → Claude Code (implementer
 - Claude Chat reads the result **and the actual diff**, and reports back to you.
 - Every run is a row in `.handoff/log.md` (machine minutes vs. human minutes, reviewer findings).
 
+## Where to type what
+
+**Commands that start with `/` go to Claude Code only. To Claude Chat you talk in words.**
+
+| In Claude Code (terminal or the Code tab) | In Claude Chat |
+|---|---|
+| `/handoff:handoff-init` — set up a project (once per project) | "write it to the queue" — after you saw the prompt |
+| `/loop /handoff:handoff-next` — start the loop | "what's the run status?" |
+| `/handoff:handoff-status` — what is happening now | "approve" / "yes" — to a prompt or a question it asked |
+| `/handoff:handoff-stop` — end of the day | "manual mode" — no queue: it gives you a prompt to paste |
+| `/reload-plugins` — after updating the plugin | |
+
 ## Install — once per machine
 
 ```

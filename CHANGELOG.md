@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.3.2
+
+Lessons from the first real install.
+
+- **"Where to type what"** table at the top of both READMEs and `docs/03-daily.he.md`: `/` commands
+  go to Claude Code only; to Claude Chat you talk in words.
+- **A stop is visible to Claude Chat.** `/handoff:handoff-stop` (`handoff.mjs stop`) writes
+  `לולאה נעצרה · HH:MM` to `.handoff/status`; the next run that takes the lock overwrites it. The chat
+  skill reads `status` before writing to the queue and asks when the loop is stopped; new section 11,
+  **manual mode** — no queue, no checks, the prompt as one block to paste, back to the loop only when
+  the user says so. `docs/06-chat-side.he.md` explains both.
+- **`handoff-init` finishes the job.** It commits the setup files itself (by name, `-f` for ignored
+  ones, never `settings.local.json`; `--commit no` to skip), fills `.claude/review-rules.md` with a
+  **draft** from the project's `CLAUDE.md` instead of leaving it empty, and ends with **three** steps:
+  permissions (with a merge sentence when a `settings.local.json` exists) · a new session ·
+  `/loop /handoff:handoff-next`. `docs/02-install.he.md` is shorter accordingly.
+- **Two Claude accounts on one machine:** a short section in `docs/02-install.he.md` — the desktop
+  app is one account at a time, and Claude Chat reaches folders only through it.
+
 ## v1.3.1
 
 Fixes from the review of v1.3.0.

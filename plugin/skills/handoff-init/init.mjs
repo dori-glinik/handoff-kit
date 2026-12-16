@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // Sets up the handoff mechanism in the current repository. Run by the /handoff:handoff-init skill.
 //
-//   node init.mjs --prefix KS --module setup --push no --env no
+//   node init.mjs --prefix KS --module setup --push no --env no [--commit no]
 //
-// Safe to run twice: everything it adds, it adds only if it is not already there.
+// Safe to run twice. What belongs to the PROJECT (log, CLAUDE.md section, review rules the user
+// filled in) is added only if it is not there. What belongs to the KIT (scripts/handoff.mjs,
+// .claude/loop.md, the kit's npm entries) is refreshed, and what it overwrites is kept as .bak.
+// At the end it commits the setup files by name (never settings.local.json), unless --commit no.
 // It never writes .claude/settings.local.json itself — it writes a PROPOSAL next to it
 // (.claude/settings.local.json.proposed) and the user decides. Claude Code does not widen
 // its own permissions.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, appendFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +27,7 @@ const prefix = String(arg("prefix", "")).toUpperCase();
 const moduleName = arg("module", "general");
 const push = /^y/i.test(arg("push", "no"));
 const env = /^y/i.test(arg("env", "no"));
+const commit = !/^n/i.test(arg("commit", "yes"));
 
 if (!/^[A-Z][A-Z0-9]{0,5}$/.test(prefix)) {
   console.error(`קידומת לא תקינה: '${prefix}'. אות גדולה באנגלית ואחריה עד 5 אותיות/ספרות, למשל KS.`);
@@ -130,8 +135,43 @@ const refresh = (rel, content) => {
   done.push(`${rel} (עודכן לגרסת ה-plugin; הקודם ב-${rel}.bak)`);
 };
 
-// 6. review rules (the project's own — never overwritten), loop.md (the kit's — refreshed).
-writeIfMissing(".claude/review-rules.md", read(join(T, "review-rules.md")));
+// 6. review rules — the project's own. A DRAFT from the project's CLAUDE.md (read before the handoff
+//    section was appended), never an empty file. A file the user already edited is never touched;
+//    one that is still the bare template gets the draft (the template is kept as .bak).
+const rrTemplate = read(join(T, "review-rules.md"));
+const rrPath = join(root, ".claude", "review-rules.md");
+const ruleWords = /לעולם|אסור|אף פעם|חובה|תמיד|\bnever\b|\bmust\b|\balways\b|\bdon'?t\b|\bdo not\b|🔴/i;
+// The kit's own CLAUDE.md section (from "## handoff" to the next "## ") is not the project's rules.
+const snippetHead = read(join(T, "CLAUDE.md.snippet")).split(/\r?\n/).find((l) => l.startsWith("## ")) ?? "## handoff";
+const projectText = cmText.replace(/\r\n/g, "\n").split(/\n(?=## )/).filter((sec) => !sec.trimStart().startsWith(snippetHead)).join("\n");
+const draftRules = projectText
+  .split(/\r?\n/)
+  .map((l) => l.trim())
+  .filter((l) => l && !l.startsWith("#") && !l.startsWith("|") && !l.startsWith("```") && !l.startsWith(">") && l.length <= 220 && ruleWords.test(l))
+  .map((l) => l.replace(/^([-*+]|\d+[.)])\s+/, ""))
+  .filter((l, i, a) => a.indexOf(l) === i)
+  .slice(0, 20);
+const rrDraft = draftRules.length
+  ? rrTemplate.replace(
+      "## Critical — breaking one of these is a `critical` finding",
+      `## ⚠️ טיוטה — נלקחה אוטומטית מ-CLAUDE.md. עבור עליה: מחק מה שלא כלל, והעבר כל כלל לסעיף הנכון למטה
+
+${draftRules.map((r) => `- ${r}`).join("\n")}
+
+## Critical — breaking one of these is a \`critical\` finding`,
+    )
+  : rrTemplate;
+let rrNote = "";
+if (!existsSync(rrPath)) {
+  writeFileSync(rrPath, rrDraft);
+  done.push(`.claude/review-rules.md (${draftRules.length ? `טיוטה: ${draftRules.length} כללים מ-CLAUDE.md` : "תבנית — לא נמצאו כללים ב-CLAUDE.md"})`);
+  rrNote = draftRules.length ? "draft" : "empty";
+} else if (read(rrPath).replace(/\r\n/g, "\n") === rrTemplate.replace(/\r\n/g, "\n") && draftRules.length) {
+  copyFileSync(rrPath, `${rrPath}.bak`);
+  writeFileSync(rrPath, rrDraft);
+  done.push(`.claude/review-rules.md (הייתה תבנית ריקה — נוספה טיוטה: ${draftRules.length} כללים מ-CLAUDE.md)`);
+  rrNote = "draft";
+} else skipped.push(".claude/review-rules.md (כבר קיים — שלך)");
 refresh(".claude/loop.md", read(join(T, "loop.md")));
 
 // 7. The handoff script — ALWAYS refreshed: it belongs to the kit, not to the project, and the
@@ -198,3 +238,37 @@ if (env) {
       '(למשל "x": "dotenv -e .env.local -- node scripts/x.mjs") והרץ "npm run x". ר\' docs/04-permissions.he.md.',
   );
 }
+
+// 8. Commit the setup files — by name, -f for what an ignore rule hides, never settings.local.json.
+//    `git commit -- <paths>` commits only these paths: anything else the user had staged stays staged.
+const gitq = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const setupFiles = [".gitignore", ".claude/settings.json", ".claude/review-rules.md", ".claude/loop.md", "CLAUDE.md", ".handoff/log.md", "scripts/handoff.mjs", "package.json"].filter((p) => existsSync(join(root, p)));
+let committed = "";
+if (commit) {
+  try {
+    gitq(["add", "-f", "--", ...setupFiles]);
+    let pending = true;
+    try {
+      gitq(["diff", "--cached", "--quiet", "--", ...setupFiles]);
+      pending = false; // exit 0 = nothing staged for these paths
+    } catch {
+      /* exit 1 = there are changes */
+    }
+    if (!pending) committed = "אין מה לקמט — קובצי ההקמה כבר בקומיט.";
+    else {
+      gitq(["commit", "-q", "-m", `handoff: הקמה (${prefix})`, "--", ...setupFiles]);
+      committed = `קומיט: ${gitq(["log", "--oneline", "-1"]).trim()}`;
+    }
+  } catch (e) {
+    committed = `⚠️ הקומיט נכשל (${String(e.stderr || e.message).trim().split("\n")[0]}). קמט ידנית: git add -f ${setupFiles.join(" ")} && git commit -m "handoff: הקמה"`;
+  }
+} else committed = `לא קומט (--commit no). לקמט: git add -f ${setupFiles.join(" ")} && git commit -m "handoff: הקמה"`;
+console.log(`\n${committed}`);
+
+// 9. What the user does now — three steps, no more.
+console.log(`
+מה עכשיו — שלושה צעדים:
+1. הרשאות: פתח את .claude/settings.local.json.proposed, מחק מה שלא נוח לך, ו${localExists ? "העתק את הבלוק \"permissions\" שלו לתוך .claude/settings.local.json הקיים (לא לשנות שם — זה ידרוס את הקיים)" : "שנה את שמו ל-.claude/settings.local.json"}.
+2. סשן חדש: /exit, ופתח את קלוד קוד מחדש בתיקייה הזו.
+3. בסשן החדש: /loop /handoff:handoff-next
+${rrNote === "draft" ? "\nובהזדמנות: עבור על הטיוטה ב-.claude/review-rules.md — היא נלקחה אוטומטית מ-CLAUDE.md." : rrNote === "empty" ? "\nובהזדמנות: מלא את .claude/review-rules.md — לא נמצאו ב-CLAUDE.md כללים לטיוטה." : ""}`);

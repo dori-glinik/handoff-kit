@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ABANDONED_SEC, changedFiles, closeRow, compareIds, countPending, delay, lastStatus, nextDelay,
-  parseHeader, parseIdle, parseLogRows, pick, release, statLines, takeLock, writeBaseline,
+  main, parseHeader, parseIdle, parseLogRows, pick, release, statLines, stop, takeLock, writeBaseline,
 } from "./handoff.mjs";
 
 const HEAD = "| ID | מודול | התחלה | סיום | סטטוס | ממצאים | אנוש (דק) | סיכום בשורה | קבצים |\n|---|---|---|---|---|---|---|---|---|\n";
@@ -269,4 +269,22 @@ test("lock: the other session finishes its takeover between our read and our mov
   assert.equal(s1.result, "abandoned→taken");
   assert.equal(s2.result, "held by other");
   assert.equal(JSON.parse(readFileSync(join(root, ".handoff", "lock"), "utf8")).session, "s1", "s1 keeps the lock it won");
+});
+
+test("stop: status says the loop stopped (for Claude Chat); the next lock overwrites it", () => {
+  const root = repo({ queue: { "AB-01.md": P("AB-01") } });
+  const out = stop(root, { CLAUDE_CODE_SESSION_ID: "me" });
+  assert.match(readFileSync(join(root, ".handoff", "status"), "utf8"), /^לולאה נעצרה · \d\d:\d\d\n$/);
+  assert.ok(out.includes("סטטוס: לולאה נעצרה"));
+  assert.equal(main(["lock", "AB-01", ".handoff/queue/AB-01.md"], root, { CLAUDE_CODE_SESSION_ID: "me" }), 0); // the run starts
+  assert.match(readFileSync(join(root, ".handoff", "status"), "utf8"), /^AB-01 · צעד 3\/8 · started/);
+});
+
+test("stop: releases MY lock and still marks the loop stopped", () => {
+  const root = repo();
+  takeLock(root, "AB-01", "f", "me");
+  const out = stop(root, { CLAUDE_CODE_SESSION_ID: "me" });
+  assert.ok(out.includes("מנעול: שוחרר (AB-01)"));
+  assert.equal(existsSync(join(root, ".handoff", "lock")), false);
+  assert.match(readFileSync(join(root, ".handoff", "status"), "utf8"), /^לולאה נעצרה/);
 });
