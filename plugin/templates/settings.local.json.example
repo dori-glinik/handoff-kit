@@ -44,5 +44,12 @@
       // npx — only packages that are ALREADY installed (--no-install never downloads).
       "Bash(npx --no-install *)"
     ]
+  },
+
+  // The loop waits for a prompt inside ONE command of up to 9 minutes (delay --wait). Claude Code
+  // stops waiting for a command after 2 minutes unless it asks for more, up to this ceiling. The
+  // skill asks for 600000 on that call; this line states the ceiling (10 min) explicitly.
+  "env": {
+    "BASH_MAX_TIMEOUT_MS": "600000"
   }
 }

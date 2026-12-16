@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  ABANDONED_SEC, changedFiles, closeRow, compareIds, countPending, delay, lastStatus, nextDelay,
-  main, parseHeader, parseIdle, parseLogRows, pick, release, statLines, stop, takeLock, writeBaseline,
+  ABANDONED_SEC, changedFiles, closeRow, compareIds, countPending, delay, lastActivitySec, lastStatus, nextDelay,
+  main, parseHeader, parseLogRows, pick, release, statLines, stop, takeLock, waitForPrompt, writeBaseline,
 } from "./handoff.mjs";
 
 const HEAD = "| ID | מודול | התחלה | סיום | סטטוס | ממצאים | אנוש (דק) | סיכום בשורה | קבצים |\n|---|---|---|---|---|---|---|---|---|\n";
@@ -104,24 +104,105 @@ test("release: queue file → done/<id>.md, lock deleted; legacy prompt.md stays
 
 // ---------- delay ----------
 
-test("delay: busy 2 min; empty queue backs off 10/20/40/60 and stays at 60; reset", () => {
-  assert.deepEqual(nextDelay(true, 0, 3), { delaySec: 120, idle: 0, reason: "ran" });
-  assert.deepEqual(nextDelay(false, 1, 3), { delaySec: 120, idle: 0, reason: "pending" });
-  const root = repo();
-  assert.deepEqual([1, 2, 3, 4, 5].map(() => delay(root)), [
-    "DELAY 600 idle idle=1", "DELAY 1200 idle idle=2", "DELAY 2400 idle idle=3", "DELAY 3600 idle idle=4", "DELAY 3600 idle idle=4",
-  ]);
-  assert.equal(delay(root, { dry: true }), "DELAY 3600 idle idle=4");
-  assert.equal(readFileSync(join(root, ".handoff", "idle"), "utf8").trim(), "4", "--dry does not write");
-  assert.equal(delay(root, { reset: true }), "DELAY reset idle=0");
-  assert.ok(!existsSync(join(root, ".handoff", "idle")));
-  assert.equal(delay(root, { ran: true }), "DELAY 120 ran idle=0");
+// A log whose last run ended `minAgo` minutes before `nowSec` (local time, like the log itself).
+function quietRepo(minAgo, nowSec = Math.floor(Date.now() / 1000)) {
+  const end = new Date((nowSec - minAgo * 60) * 1000);
+  const p2 = (n) => String(n).padStart(2, "0");
+  const st = `${end.getFullYear()}-${p2(end.getMonth() + 1)}-${p2(end.getDate())} ${p2(end.getHours())}:${p2(end.getMinutes())}`;
+  return repo({ log: `| AB-01 | m | ${st} | ${st} | done | 0c/0w/0n | 5 | s | 1 |\n` });
+}
+
+test("delay: busy ⇒ 2 min; quiet ladder by time since the last run: 10→2, 30→5, 60→10, beyond→30 (no 60)", () => {
+  assert.deepEqual(nextDelay(true, 0, 99999), { delaySec: 120, reason: "ran" });
+  assert.deepEqual(nextDelay(false, 1, 99999), { delaySec: 120, reason: "pending" });
+  assert.deepEqual([0, 600, 601, 1800, 1801, 3600, 3601, 86400].map((q) => nextDelay(false, 0, q).delaySec), [120, 120, 300, 300, 600, 600, 1800, 1800]);
+  const now = Math.floor(Date.now() / 1000);
+  assert.equal(delay(quietRepo(5, now), { nowSec: now }), "DELAY 120 idle quiet=5");
+  assert.equal(delay(quietRepo(20, now), { nowSec: now }), "DELAY 300 idle quiet=20");
+  assert.equal(delay(quietRepo(45, now), { nowSec: now }), "DELAY 600 idle quiet=45");
+  assert.equal(delay(quietRepo(200, now), { nowSec: now }), "DELAY 1800 idle quiet=200");
+  // The same tick repeated does not climb: the wait depends on time, not on how many ticks ran.
+  const r = quietRepo(20, now);
+  assert.deepEqual([1, 2, 3].map(() => delay(r, { nowSec: now })), Array(3).fill("DELAY 300 idle quiet=20"));
+});
+
+test("delay: --ran and --reset (stop) count as activity; no history starts counting from now; --dry writes nothing", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const r = quietRepo(200, now);
+  assert.equal(delay(r, { ran: true }), "DELAY 120 ran quiet=0");
+  assert.equal(delay(r), "DELAY 120 idle quiet=0", "after --ran the quiet time starts again");
+  const r2 = quietRepo(200, now);
+  assert.equal(delay(r2, { reset: true }), "DELAY reset quiet=0");
+  assert.ok(existsSync(join(r2, ".handoff", "activity")));
+  assert.equal(delay(r2), "DELAY 120 idle quiet=0");
+  const empty = repo();
+  assert.equal(delay(empty, { dry: true }), "DELAY 120 idle quiet=0");
+  assert.ok(!existsSync(join(empty, ".handoff", "activity")), "--dry does not write");
+  assert.equal(lastActivitySec(empty), 0);
+  delay(empty);
+  assert.ok(lastActivitySec(empty) > 0, "no history ⇒ the first tick starts the clock");
+});
+
+test("delay: an hour quiet ⇒ status 'לולאה ישנה' (asleep, not stopped); never written over a lock", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const r = quietRepo(70, now);
+  delay(r, { nowSec: now });
+  const line = readFileSync(join(r, ".handoff", "status"), "utf8");
+  assert.match(line, /^לולאה ישנה · \d\d:\d\d\n$/);
+  delay(r, { nowSec: now + 600 });
+  assert.equal(readFileSync(join(r, ".handoff", "status"), "utf8"), line, "the line keeps the time it fell asleep");
+  const fresh = quietRepo(30, now);
+  delay(fresh, { nowSec: now });
+  assert.ok(!existsSync(join(fresh, ".handoff", "status")), "under an hour: nothing written");
+  const locked = quietRepo(70, now);
+  takeLock(locked, "AB-02", "g", "dead");
+  writeFileSync(join(locked, ".handoff", "status"), "AB-02 · צעד 4/8 · x\n");
+  delay(locked, { nowSec: now });
+  assert.match(readFileSync(join(locked, ".handoff", "status"), "utf8"), /^AB-02/, "status is the lock's heartbeat — not touched");
+});
+
+test("delay --wait: a pending prompt ⇒ WAKE at once, with no wait", () => {
+  const r = repo({ queue: { "AB-09.md": P("AB-09") } });
+  const t0 = Date.now();
+  assert.equal(waitForPrompt(r, { maxSec: 30 }), "WAKE pending=1");
+  assert.ok(Date.now() - t0 < 1000);
+});
+
+test("delay --wait: nothing comes ⇒ WAIT-TIMEOUT after --max; status says waiting, and pick clears it", () => {
+  const r = repo();
+  const t0 = Date.now();
+  assert.equal(main(["delay", "--wait", "--max=2", "--poll=1"], r), 0);
+  const took = Date.now() - t0;
+  assert.ok(took >= 1900 && took < 5000, `waited ${took} ms`);
+  assert.match(readFileSync(join(r, ".handoff", "status"), "utf8"), /^ממתין לפרומפט · מ-\d\d:\d\d\n$/);
+  writeFileSync(join(r, ".handoff", "queue", "AB-03.md"), P("AB-03"));
+  main(["pick"], r);
+  assert.ok(!existsSync(join(r, ".handoff", "status")), "pick removed the waiting line");
+});
+
+test("delay --wait: a file written to the queue while waiting ⇒ WAKE within one poll", async () => {
+  const r = repo();
+  const script = fileURLToPath(new URL("./handoff.mjs", import.meta.url));
+  const t0 = Date.now();
+  const child = spawn(process.execPath, [script, "delay", "--wait", "--max=20", "--poll=1"], { cwd: r, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  setTimeout(() => writeFileSync(join(r, ".handoff", "queue", "AB-04.md"), P("AB-04")), 1500);
+  const code = await new Promise((res) => child.on("close", res));
+  const took = Date.now() - t0;
+  assert.equal(code, 0);
+  assert.equal(out.trim(), "WAKE pending=1");
+  assert.ok(took < 5000, `woke after ${took} ms`);
+});
+
+test("delay --wait: junk --max is a usage error, not a wait", () => {
+  assert.equal(main(["delay", "--wait", "--max=abc"], repo()), 2);
 });
 
 test("delay: pending counts the legacy prompt.md and goes by the header id, not the file name", () => {
   assert.equal(countPending(repo({ prompt: P("AB-07") })), 1);
   assert.equal(countPending(repo({ queue: { "whatever.md": P("AB-08") }, log: row("AB-08", "done") })), 0);
-  assert.equal(delay(repo({ queue: { "AB-09.md": P("AB-09") } })), "DELAY 120 pending idle=0");
+  assert.equal(delay(repo({ queue: { "AB-09.md": P("AB-09") } })), "DELAY 120 pending quiet=0");
 });
 
 // ---------- header / close / stats ----------
@@ -165,14 +246,6 @@ test("log rows: crossing midnight counts; an open row adds no machine time", () 
 test("log rows: header, separator and free text are not counted", () => {
   assert.deepEqual(parseLogRows(`# יומן\n\nטקסט חופשי | עם קו\n${HEAD}`), []);
   assert.equal(parseLogRows(HEAD + R("AB-01", "m", "2026-01-10 10:00", "2026-01-10 10:05", 5)).length, 1);
-});
-
-test("parseIdle is lenient: missing or junk ⇒ 0", () => {
-  assert.equal(parseIdle(null), 0);
-  assert.equal(parseIdle(""), 0);
-  assert.equal(parseIdle("x"), 0);
-  assert.equal(parseIdle("-3"), 0);
-  assert.equal(parseIdle("2\n"), 2);
 });
 
 // ---------- changed: the run's files vs background ----------
@@ -310,7 +383,7 @@ test("init: the first setup commits; a re-run does not — the user's own CLAUDE
   writeFileSync(join(root, "CLAUDE.md"), readFileSync(join(root, "CLAUDE.md"), "utf8") + "\nmy own edit\n");
   const second = run();
   assert.doesNotMatch(second, /קומיט:/);
-  assert.match(second, /עודכן\. הקבצים ששונו: .*CLAUDE\.md.* לקמט כשנוח: git add -f /);
+  assert.match(second, /עודכן\. הקבצים ששונו: .*CLAUDE\.md.*\.\r?\nלקמט כשנוח:\r?\n  git add -f .* && git commit\r?\n/, "the command is on a line of its own, no period after it");
   assert.match(second, /שים לב: הרשימה כוללת גם שינויים שלך שקדמו להרצה — בדוק git diff לפני הקומיט\./);
   assert.equal(git("log", "--oneline").trim().split("\n").length, 2, "no new commit on a re-run");
   assert.match(git("status", "--porcelain"), /^ M CLAUDE\.md$/m);

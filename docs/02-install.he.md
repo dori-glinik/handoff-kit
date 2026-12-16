@@ -79,6 +79,10 @@ claude plugin install handoff@handoff-kit
 
 בסשן החדש: `/loop /handoff:handoff-next`.
 
+הלולאה מחכה לפרומפט בתוך פקודה אחת של עד 9 דקות. ברירת המחדל של Claude Code לפקודה היא 2 דקות
+והתקרה 10; הסקיל מבקש 10 בכל המתנה, וההצעה ל-`settings.local.json` מגדירה גם
+`BASH_MAX_TIMEOUT_MS=600000` (התקרה, במפורש) — כך שאין מה לשנות ידנית.
+
 **ובהזדמנות:** עבור על `.claude/review-rules.md` — טיוטה שנלקחה מ-`CLAUDE.md`. מחק מה שאינו כלל.
 5 שורות טובות עדיפות על 50.
 

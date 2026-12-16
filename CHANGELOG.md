@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.4.0
+
+- **`delay --wait`** — the loop waits for a prompt inside the process: it checks every 15 s
+  (`countPending`, or a new file in the queue) and prints `WAKE pending=<n>` the moment there is
+  one, or `WAIT-TIMEOUT` after `--max` seconds (default 540 = 9 min, under the 10-min ceiling of a
+  Bash call). Already pending ⇒ no wait. While it waits, `status` says `ממתין לפרומפט · מ-HH:MM`;
+  `pick` removes the line when it picks a prompt. The skill: `WAKE` ⇒ back to step 1 in the same
+  turn; `WAIT-TIMEOUT` ⇒ next tick in 60 s; a tick that stopped (`STOP`) uses plain `delay`.
+- **Fallback ladder by time, not by tick count** (`delay` without `--wait`): since the last activity
+  (the newest end time in the log, `--ran`, `--reset`/`stop`, kept in `.handoff/activity`):
+  up to 10 min ⇒ 2, up to 30 ⇒ 5, up to 60 ⇒ 10, beyond ⇒ 30 min. No 60. `IDLE_DELAYS_SEC`,
+  `parseIdle` and the `.handoff/idle` counter are gone (`--reset` deletes an old one). Output:
+  `DELAY <sec> <reason> quiet=<min>`.
+- **"לולאה ישנה"** — an hour without activity, `delay` (both modes) writes `לולאה ישנה · HH:MM` to
+  `status`. The loop is alive, not stopped. `delay` never writes `status` while a lock exists: status
+  is the lock's heartbeat.
+- Chat side: the first check after writing a prompt goes by the module's average machine time in the
+  log (at least 3 min; a module with no history ⇒ 5), then every 3 min until the row is final; the
+  user's "done" always wins; no blocking wait. A `status` that says "ישנה" ⇒ write, and tell the user
+  to type `/handoff-next` once if nothing starts within a minute.
+- `settings.local.json` proposal: `env.BASH_MAX_TIMEOUT_MS = 600000`. Install doc: one sentence on it.
+- `handoff-init` re-run message: the commit command is on a line of its own (no period after it).
+- The two-session lock race test ran 20 times in a row (15 rounds each) with no failure; unchanged.
+
 ## v1.3.3
 
 - `handoff-init` commits only on the **first** setup (no `.handoff/log.md` before the run); a re-run

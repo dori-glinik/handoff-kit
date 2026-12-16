@@ -12,8 +12,10 @@
 //   node scripts/handoff.mjs close <status> --findings 0c/1w/2n --files N --summary "…"
 //                                                      close this run's log row, print the 3 stats lines
 //   node scripts/handoff.mjs release                   finished prompt → done/, delete the lock
+//   node scripts/handoff.mjs delay --wait [--max=540]  wait IN the process until a prompt is pending
+//                                                      ("WAKE pending=N") or --max seconds ("WAIT-TIMEOUT")
 //   node scripts/handoff.mjs delay [--ran] [--dry] [--reset]
-//                                                      wait before the next self-paced loop tick
+//                                                      fallback: print how long the /loop should wait
 //   node scripts/handoff.mjs status                    read-only snapshot (what /handoff-status prints)
 //   node scripts/handoff.mjs stop                      release MY lock, reset the delay counter, day summary
 //   node scripts/handoff.mjs stats [ID]                time per module, and the 3 lines for one run
@@ -28,10 +30,16 @@ import {
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const VERSION = "1.3.3";
+export const VERSION = "1.4.0";
 export const ABANDONED_SEC = 1800; // a lock with no heartbeat for 30 min is abandoned
 export const BUSY_DELAY_SEC = 120;
-export const IDLE_DELAYS_SEC = [600, 1200, 2400, 3600];
+// Fallback ladder (delay without --wait), by the time since the last activity — not by a count of
+// empty ticks, so a long planning talk in the chat does not push the loop to a 60-minute sleep.
+//   up to 10 min ⇒ 2 · up to 30 ⇒ 5 · up to 60 ⇒ 10 · beyond ⇒ 30 min. No 60.
+export const QUIET_LADDER = [[600, 120], [1800, 300], [3600, 600], [Infinity, 1800]];
+export const ASLEEP_SEC = 3600; // an hour without activity ⇒ status "לולאה ישנה"
+export const WAIT_MAX_SEC = 540; // delay --wait: 9 min, under the 10-min ceiling of one Bash call
+export const WAIT_POLL_SEC = 15;
 export const LOG_COLUMNS = 9; // | ID | מודול | התחלה | סיום | סטטוס | ממצאים | אנוש (דק) | סיכום בשורה | קבצים |
 const FINAL = new Set(["done", "partial", "blocked"]);
 const ID_RE = /[A-Z][A-Z0-9]*-[0-9]+[a-z]?/;
@@ -377,17 +385,32 @@ export function release(root) {
 
 // ---------- delay ----------
 
-export function nextDelay(ran, pending, idle) {
-  if (ran) return { delaySec: BUSY_DELAY_SEC, idle: 0, reason: "ran" };
-  if (pending > 0) return { delaySec: BUSY_DELAY_SEC, idle: 0, reason: "pending" };
-  const step = Math.min(Math.max(0, Math.trunc(idle)), IDLE_DELAYS_SEC.length - 1);
-  return { delaySec: IDLE_DELAYS_SEC[step], idle: step + 1, reason: "idle" };
+/** The fallback wait, by seconds since the last activity. */
+export function nextDelay(ran, pending, quietSec) {
+  if (ran) return { delaySec: BUSY_DELAY_SEC, reason: "ran" };
+  if (pending > 0) return { delaySec: BUSY_DELAY_SEC, reason: "pending" };
+  const q = Math.max(0, Math.trunc(quietSec));
+  return { delaySec: QUIET_LADDER.find(([upTo]) => q <= upTo)[1], reason: "idle" };
 }
 
-export const parseIdle = (text) => {
-  const n = Number.parseInt((text ?? "").trim(), 10);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-};
+/**
+ * Last activity, in seconds since the epoch: the later of the newest end time in the log and the
+ * mtime of .handoff/activity (touched by delay --ran, --reset and stop). 0 = no history at all.
+ */
+export function lastActivitySec(root) {
+  let best = 0;
+  for (const line of (readOr(H(root, "log.md"), "") ?? "").split(/\r?\n/)) {
+    if (!ROW_RE.test(line)) continue;
+    const ms = parseStampMin(cellsOf(line)[3] ?? "");
+    if (ms !== null) best = Math.max(best, Math.floor(ms / 1000));
+  }
+  return Math.max(best, mtimeSec(H(root, "activity")));
+}
+
+function touchActivity(root) {
+  mkdirSync(H(root), { recursive: true });
+  writeFileSync(H(root, "activity"), `${stamp(new Date(), true)}\n`);
+}
 
 /** Pending = what `pick` would run: queue items AND legacy prompt.md, by the id in their header. */
 export function countPending(root) {
@@ -402,18 +425,73 @@ export function countPending(root) {
   }).length;
 }
 
-export function delay(root, { ran = false, dry = false, reset = false } = {}) {
-  const f = H(root, "idle");
+const queueNames = (root) => (existsSync(H(root, "queue")) ? readdirSync(H(root, "queue")).filter((f) => f.endsWith(".md")) : []);
+const statusLine = (root) => (readOr(H(root, "status"), "") ?? "").split(/\r?\n/)[0];
+
+/**
+ * Write a loop-state line to status — only when no lock exists. Status is also the heartbeat of a
+ * lock: writing it while a (perhaps dead) lock exists would keep that lock looking alive forever.
+ * A line already in the same state is kept, so its time says since when.
+ */
+function loopState(root, prefix, line) {
+  if (readLock(root) !== null) return;
+  if (statusLine(root).startsWith(prefix)) return;
+  writeStatus(root, line);
+}
+
+/** An hour without activity ⇒ "לולאה ישנה" (asleep, not stopped). Returns true if asleep. */
+function markAsleep(root, nowSec) {
+  const last = lastActivitySec(root);
+  if (!last || nowSec - last < ASLEEP_SEC) return false;
+  loopState(root, "לולאה ישנה", `לולאה ישנה · ${clock(new Date(nowSec * 1000)).slice(0, 5)}`);
+  return true;
+}
+
+const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * delay --wait: stay in this process until there is something to run, then exit at once.
+ * Checks every `pollSec`: a pending prompt (countPending) or a new file in the queue ⇒ "WAKE
+ * pending=N". Nothing within `maxSec` ⇒ "WAIT-TIMEOUT". Already pending ⇒ WAKE with no wait.
+ */
+export function waitForPrompt(root, { maxSec = WAIT_MAX_SEC, pollSec = WAIT_POLL_SEC, now = () => Date.now() } = {}) {
+  const t0 = now();
+  const before = new Set(queueNames(root));
+  const check = () => {
+    const n = countPending(root);
+    const fresh = queueNames(root).some((f) => !before.has(f));
+    return n > 0 || fresh ? `WAKE pending=${n}` : null;
+  };
+  let hit = check();
+  if (hit) return hit;
+  if (!markAsleep(root, Math.floor(t0 / 1000))) {
+    loopState(root, "ממתין לפרומפט", `ממתין לפרומפט · מ-${clock(new Date(t0)).slice(0, 5)}`);
+  }
+  for (;;) {
+    const left = maxSec * 1000 - (now() - t0);
+    if (left <= 0) return "WAIT-TIMEOUT";
+    sleepMs(Math.min(pollSec * 1000, left));
+    hit = check();
+    if (hit) return hit;
+  }
+}
+
+export function delay(root, { ran = false, dry = false, reset = false, nowSec = Math.floor(Date.now() / 1000) } = {}) {
   if (reset) {
-    if (existsSync(f)) unlinkSync(f);
-    return "DELAY reset idle=0";
+    touchActivity(root);
+    if (existsSync(H(root, "idle"))) unlinkSync(H(root, "idle")); // the counter of 1.3 and before
+    return "DELAY reset quiet=0";
   }
-  const d = nextDelay(ran, countPending(root), parseIdle(readOr(f)));
-  if (!dry) {
-    mkdirSync(H(root), { recursive: true });
-    writeFileSync(f, `${d.idle}\n`);
+  if (ran && !dry) touchActivity(root);
+  let last = lastActivitySec(root);
+  if (!last && !dry) {
+    touchActivity(root); // no history at all: start counting from now
+    last = nowSec;
   }
-  return `DELAY ${d.delaySec} ${d.reason} idle=${d.idle}`;
+  const quiet = last ? Math.max(0, nowSec - last) : 0;
+  const d = nextDelay(ran, countPending(root), quiet);
+  if (!dry && d.reason === "idle") markAsleep(root, nowSec);
+  return `DELAY ${d.delaySec} ${d.reason} quiet=${Math.floor(quiet / 60)}`;
 }
 
 // ---------- status / stop ----------
@@ -463,7 +541,7 @@ export function statusSnapshot(root, env = process.env, nowSec = Math.floor(Date
 export function stop(root, env = process.env) {
   const out = [];
   delay(root, { reset: true });
-  out.push("מונה האטה: אופס");
+  out.push("זמן שקט: אופס (הפעלה מחדש מתחילה מ-2 דק')");
   const me = sessionId(root, env, false);
   const lock = readLock(root);
   if (lock === null) out.push("מנעול: אין");
@@ -488,6 +566,15 @@ export function stop(root, env = process.env) {
 
 // ---------- CLI ----------
 
+/** --name=N or --name N, a non-negative number; absent ⇒ def; junk ⇒ null. */
+function num(args, name, def) {
+  const eq = args.find((a) => a.startsWith(`--${name}=`));
+  const raw = eq ? eq.slice(name.length + 3) : flag(args, name);
+  if (raw === undefined) return def;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function flag(args, name) {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
@@ -499,7 +586,12 @@ export function main(argv, root = process.cwd(), env = process.env) {
   switch (cmd) {
     case "pick": {
       const p = pick(root);
-      if (p.kind === "pick") say(`PICK ${p.file} ${p.id} ${p.state}`);
+      if (p.kind === "pick") {
+        // The loop is about to run something: the "waiting" / "asleep" line is no longer true.
+        const st = statusLine(root);
+        if (readLock(root) === null && (st.startsWith("ממתין לפרומפט") || st.startsWith("לולאה ישנה"))) unlinkSync(H(root, "status"));
+        say(`PICK ${p.file} ${p.id} ${p.state}`);
+      }
       else if (p.kind === "error") say(`ERROR ${p.file}: אין מזהה ריצה בשורה הראשונה — עצור ושאל`);
       else say(`NONE handoff: אין פרומפט חדש${p.last ? ` (${p.last})` : ""}`);
       return 0;
@@ -570,9 +662,21 @@ export function main(argv, root = process.cwd(), env = process.env) {
       else say(`RELEASED ${r.id} (${r.status})${r.moved ? ` → ${r.moved}` : ""}`);
       return 0;
     }
-    case "delay":
+    case "delay": {
+      if (args.includes("--wait")) {
+        const max = num(args, "max", WAIT_MAX_SEC);
+        const poll = num(args, "poll", WAIT_POLL_SEC);
+        if (max === null || poll === null || poll <= 0) {
+          say("שימוש: node scripts/handoff.mjs delay --wait [--max=<שניות>]");
+          return 2;
+        }
+        if (args.includes("--ran")) touchActivity(root); // a prompt just ran: the quiet time starts now
+        say(waitForPrompt(root, { maxSec: max, pollSec: poll }));
+        return 0;
+      }
       say(delay(root, { ran: args.includes("--ran"), dry: args.includes("--dry"), reset: args.includes("--reset") }));
       return 0;
+    }
     case "status":
       for (const l of statusSnapshot(root, env)) say(l);
       return 0;
@@ -607,7 +711,7 @@ export function main(argv, root = process.cwd(), env = process.env) {
       say(VERSION);
       return 0;
     default:
-      say("פקודות: pick · lock <ID> <קובץ> · beat <צעד> <טקסט> · changed · close <סטטוס> … · release · delay [--ran|--dry|--reset] · status · stop · stats [ID] · version");
+      say("פקודות: pick · lock <ID> <קובץ> · beat <צעד> <טקסט> · changed · close <סטטוס> … · release · delay --wait [--max=N] | delay [--ran|--dry|--reset] · status · stop · stats [ID] · version");
       return cmd ? 2 : 0;
   }
 }

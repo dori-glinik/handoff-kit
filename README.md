@@ -4,7 +4,7 @@ A file-based workflow for **Claude Chat (architect) → Claude Code (implementer
 
 - Claude Chat discusses the task with you and, after you approve, writes a prompt to
   `.handoff/queue/<PREFIX>-NN.md` in your repo.
-- Claude Code (one session, `/loop /handoff:handoff-next` — self-paced: every 2 min while there is work, backing off to 60 min when idle) picks the lowest pending ID, takes an
+- Claude Code (one session, `/loop /handoff:handoff-next` — self-paced: it wakes within 15 seconds of a new prompt and waits quietly in between) picks the lowest pending ID, takes an
   atomic session lock with a heartbeat, does the work, runs a **read-only reviewer subagent** on the
   diff, and writes `.handoff/result.md` in a fixed structure.
 - Claude Chat reads the result **and the actual diff**, and reports back to you.
@@ -59,7 +59,7 @@ then load in place from that folder. For one session without installing:
 | Command | What it does |
 |---|---|
 | `/handoff:handoff-init` | Sets the mechanism up in your repo (re-run it after updating the plugin) |
-| `/loop /handoff:handoff-next` | **The recommended way to run it.** Self-paced: a tick every 2 min while there is work, backing off to 10 → 20 → 40 → 60 min when the queue is empty. (`/handoff:handoff-next` alone runs one tick; `/loop 2m /handoff:handoff-next` is a fixed interval.) |
+| `/loop /handoff:handoff-next` | **The recommended way to run it.** Self-paced: each tick ends in `delay --wait`, which checks the queue every 15 s and returns as soon as a prompt is written (at most 9 min per wait). (`/handoff:handoff-next` alone runs one tick; `/loop 2m /handoff:handoff-next` is a fixed interval.) |
 | `/handoff:handoff-status` | What is happening now — lock, heartbeat, queue, last run. Read-only |
 | `/handoff:handoff-stop` | End of the day: cancels the loop, releases this session's lock, prints a summary |
 
