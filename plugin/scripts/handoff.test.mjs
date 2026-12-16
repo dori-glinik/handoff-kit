@@ -311,6 +311,7 @@ test("init: the first setup commits; a re-run does not — the user's own CLAUDE
   const second = run();
   assert.doesNotMatch(second, /קומיט:/);
   assert.match(second, /עודכן\. הקבצים ששונו: .*CLAUDE\.md.* לקמט כשנוח: git add -f /);
+  assert.match(second, /שים לב: הרשימה כוללת גם שינויים שלך שקדמו להרצה — בדוק git diff לפני הקומיט\./);
   assert.equal(git("log", "--oneline").trim().split("\n").length, 2, "no new commit on a re-run");
   assert.match(git("status", "--porcelain"), /^ M CLAUDE\.md$/m);
 });

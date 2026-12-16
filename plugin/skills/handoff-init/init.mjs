@@ -261,7 +261,7 @@ if (!firstSetup) {
     changed = setupFiles;
   }
   committed = changed.length
-    ? `עודכן. הקבצים ששונו: ${changed.join(", ")}. לקמט כשנוח: git add -f ${changed.join(" ")} && git commit`
+    ? `עודכן. הקבצים ששונו: ${changed.join(", ")}. לקמט כשנוח: git add -f ${changed.join(" ")} && git commit. שים לב: הרשימה כוללת גם שינויים שלך שקדמו להרצה — בדוק git diff לפני הקומיט.`
     : "עודכן. אין קבצים ששונו.";
 } else if (commit) {
   try {
