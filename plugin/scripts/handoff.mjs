@@ -28,7 +28,7 @@ import {
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const VERSION = "1.3.2";
+export const VERSION = "1.3.3";
 export const ABANDONED_SEC = 1800; // a lock with no heartbeat for 30 min is abandoned
 export const BUSY_DELAY_SEC = 120;
 export const IDLE_DELAYS_SEC = [600, 1200, 2400, 3600];

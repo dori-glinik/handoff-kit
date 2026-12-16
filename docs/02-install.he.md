@@ -58,7 +58,7 @@ claude plugin install handoff@handoff-kit
 - `.claude/review-rules.md` — חוקי הפרויקט לבודק (ריק — אתה ממלא)
 - `scripts/handoff.mjs` — הסקריפט היחיד של המנגנון: בחירה, מנעול, פעימה, יומן, שחרור, המתנה, סטטיסטיקה
 
-**בסוף, init מקמט בעצמו את קובצי ההקמה** (בשמם — אף פעם לא את `settings.local.json`), ממלא את
+**בהקמה הראשונה, init מקמט בעצמו את קובצי ההקמה** (בשמם — אף פעם לא את `settings.local.json`), ממלא את
 `.claude/review-rules.md` בטיוטה מתוך `CLAUDE.md` שלך, ומסיים בשלושה צעדים — שלבים 3–5 כאן.
 
 ## שלב 3 — לאשר הרשאות (אתה, לא קלוד)
@@ -127,6 +127,28 @@ git config --global --get credential.https://github.com.useHttpPath    # צרי�
 git ls-remote origin                                                    # לא צריך לשאול שוב אחרי הפעם הראשונה
 ```
 
+### השם שעל הקומיט — זה לא החשבון שדוחף
+
+**השם והמייל שמופיעים על קומיט מגיעים מ-`git config user.name` ו-`user.email`** — לא מהחשבון
+שדוחף. הסיסמה הנכונה לא מתקנת אותם.
+
+**ברירת מחדל לחשבון האישי** (פעם אחת למחשב):
+
+```
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+**ובתיקייה של כל פרויקט של החשבון השני** — אותן שתי שורות, **בלי `--global`**:
+
+```
+git config user.name "Your Name"
+git config user.email "you@work.example.com"
+```
+
+**כבר יצאו קומיטים בשם הלא נכון?** אם אף אחד עוד לא שכפל את הריפו, אפשר לתקן — אבל זה שכתוב
+היסטוריה. בקש עזרה מהצ'אט.
+
 ---
 
 ## עדכון הקיט
@@ -137,6 +159,7 @@ claude plugin update handoff@handoff-kit
 
 ואז `/reload-plugins` בסשן פתוח (או סשן חדש), ו-**`/handoff:handoff-init` שוב בכל פרויקט** — הוא
 מרענן את `scripts/handoff.mjs` ואת שאר קובצי הקיט לגרסה החדשה (עם גיבוי `.bak` למה שנדרס).
+**בהרצה חוזרת הוא לא מקמט** — הוא מדפיס אילו קבצים השתנו, ואתה מקמט כשנוח.
 
 **עדכון אוטומטי כבוי.** ל-marketplace שאינו של Anthropic, קלוד קוד לא מעדכן לבד — רק כשמריצים
 את הפקודה. וגם אז, רק אם הגרסה בקיט עלתה.

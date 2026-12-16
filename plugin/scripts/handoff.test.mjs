@@ -288,3 +288,29 @@ test("stop: releases MY lock and still marks the loop stopped", () => {
   assert.equal(existsSync(join(root, ".handoff", "lock")), false);
   assert.match(readFileSync(join(root, ".handoff", "status"), "utf8"), /^לולאה נעצרה/);
 });
+
+// ---------- init: commit on first setup only ----------
+
+test("init: the first setup commits; a re-run does not — the user's own CLAUDE.md edit stays pending", () => {
+  const root = mkdtempSync(join(tmpdir(), "handoff-init-"));
+  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.name", "Test User");
+  git("config", "user.email", "test@example.com");
+  writeFileSync(join(root, "CLAUDE.md"), "# P\n- Money is never a float.\n");
+  git("add", "CLAUDE.md");
+  git("commit", "-q", "-m", "init");
+  const initJs = fileURLToPath(new URL("../skills/handoff-init/init.mjs", import.meta.url));
+  const run = () => execFileSync(process.execPath, [initJs, "--prefix", "TT", "--module", "m", "--push", "no", "--env", "no"], { cwd: root, encoding: "utf8" });
+
+  const first = run();
+  assert.match(first, /קומיט: [0-9a-f]+ handoff: הקמה \(TT\)/);
+  assert.equal(git("log", "--oneline").trim().split("\n").length, 2);
+
+  writeFileSync(join(root, "CLAUDE.md"), readFileSync(join(root, "CLAUDE.md"), "utf8") + "\nmy own edit\n");
+  const second = run();
+  assert.doesNotMatch(second, /קומיט:/);
+  assert.match(second, /עודכן\. הקבצים ששונו: .*CLAUDE\.md.* לקמט כשנוח: git add -f /);
+  assert.equal(git("log", "--oneline").trim().split("\n").length, 2, "no new commit on a re-run");
+  assert.match(git("status", "--porcelain"), /^ M CLAUDE\.md$/m);
+});

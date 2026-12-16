@@ -6,7 +6,9 @@
 // Safe to run twice. What belongs to the PROJECT (log, CLAUDE.md section, review rules the user
 // filled in) is added only if it is not there. What belongs to the KIT (scripts/handoff.mjs,
 // .claude/loop.md, the kit's npm entries) is refreshed, and what it overwrites is kept as .bak.
-// At the end it commits the setup files by name (never settings.local.json), unless --commit no.
+// First setup (no .handoff/log.md before this run): at the end it commits the setup files by name
+// (never settings.local.json), unless --commit no. A re-run (an update) never commits: CLAUDE.md and
+// package.json may hold the user's own uncommitted work. It prints the changed files instead.
 // It never writes .claude/settings.local.json itself — it writes a PROPOSAL next to it
 // (.claude/settings.local.json.proposed) and the user decides. Claude Code does not widen
 // its own permissions.
@@ -48,6 +50,9 @@ const writeIfMissing = (rel, content) => {
   writeFileSync(p, content);
   done.push(rel);
 };
+
+// First setup = the log did not exist before this run. Decided before step 1 creates it.
+const firstSetup = !existsSync(join(root, ".handoff", "log.md"));
 
 // 1. .handoff/ — queue, done, log with headers.
 for (const d of [".handoff/queue", ".handoff/done"]) {
@@ -244,7 +249,21 @@ if (env) {
 const gitq = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const setupFiles = [".gitignore", ".claude/settings.json", ".claude/review-rules.md", ".claude/loop.md", "CLAUDE.md", ".handoff/log.md", "scripts/handoff.mjs", "package.json"].filter((p) => existsSync(join(root, p)));
 let committed = "";
-if (commit) {
+if (!firstSetup) {
+  // A re-run: never commit. Name what changed, and how to commit it when convenient.
+  let changed = [];
+  try {
+    changed = gitq(["status", "--porcelain", "--ignored=matching", "--untracked-files=all", "--", ...setupFiles])
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((l) => l.slice(3).replace(/^"|"$/g, ""));
+  } catch {
+    changed = setupFiles;
+  }
+  committed = changed.length
+    ? `עודכן. הקבצים ששונו: ${changed.join(", ")}. לקמט כשנוח: git add -f ${changed.join(" ")} && git commit`
+    : "עודכן. אין קבצים ששונו.";
+} else if (commit) {
   try {
     gitq(["add", "-f", "--", ...setupFiles]);
     let pending = true;

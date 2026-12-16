@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.3
+
+- `handoff-init` commits only on the **first** setup (no `.handoff/log.md` before the run); a re-run
+  never commits — it lists the changed files and the command to commit them when convenient.
+- Commit identity: `docs/02-install.he.md` explains that the name on a commit is `git config
+  user.name/user.email`, not the pushing account (per-repo config for a second account); new FAQ
+  `docs/08-faq.he.md`.
+
 ## v1.3.2
 
 Lessons from the first real install.
