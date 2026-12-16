@@ -74,7 +74,7 @@ node "<Base directory>/init.mjs" --prefix KS --module setup --push no --env no
 3. קומיט: git add .gitignore .claude/settings.json .claude/review-rules.md .claude/loop.md CLAUDE.md .handoff/log.md scripts/
 4. סגור את הסשן הזה (/exit) ופתח חדש — סשן פתוח לא טוען הגדרות חדשות.
 5. בסשן החדש: /handoff:handoff-status
-6. ואז: /loop 2m /handoff:handoff-next
+6. ואז: /loop /handoff:handoff-next   (ובסוף היום: /handoff:handoff-stop)
 7. בקלוד צ'אט: העלה את הסקיל מ-chat-skill/SKILL.md (ר' docs/06-chat-side.he.md בקיט).
 ```
 

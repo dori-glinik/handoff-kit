@@ -102,7 +102,7 @@ description: Claude Chat's side of the handoff workflow — act as architect for
 
 ## 9. מתי לדרוש סשן חדש של קלוד קוד
 
-להגיד למשתמש "צריך סשן חדש: `/exit`, לפתוח חדש, `/handoff:handoff-status`, `/loop 2m /handoff:handoff-next`" כש:
+להגיד למשתמש "צריך סשן חדש: `/exit`, לפתוח חדש, `/handoff:handoff-status`, `/loop /handoff:handoff-next`" כש:
 - הפרומפט משנה את ה-plugin, את `.claude/settings*.json`, או את `CLAUDE.md` בצורה משמעותית.
 - `/handoff:handoff-status` מראה מנעול **חי** של סשן אחר (יש שתי לולאות — לסגור את הישנה).
 - ריצה נגמרה `blocked` כי ה-reviewer לא נמצא (ה-plugin הותקן בסשן הנוכחי).

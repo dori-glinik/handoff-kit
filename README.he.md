@@ -31,7 +31,7 @@
 קלוד צ'אט:          "זה הפרומפט. לכתוב אותו לתור?"   אתה: "כן"
                     → .handoff/queue/KS-12.md
 
-קלוד קוד (בלולאה, כל 2 דקות):  מוצא את KS-12 → מבצע → בודק → כותב דוח
+קלוד קוד (בלולאה, 2 דקות כשיש עבודה):  מוצא את KS-12 → מבצע → בודק → כותב דוח
                     → .handoff/result.md
 
 קלוד צ'אט:          קורא את הדוח **ואת השינוי בפועל** ומספר לך במילים פשוטות
@@ -68,6 +68,7 @@ plugin/                 ← ה-plugin לקלוד קוד: שלוש פקודות, 
   skills/handoff-next   ← /handoff:handoff-next — מבצע את הפרומפט הבא בתור
   skills/handoff-status ← /handoff:handoff-status — מה קורה עכשיו (קריאה בלבד)
   skills/handoff-init   ← /handoff:handoff-init — מקים הכול בריפו שלך
+  skills/handoff-stop   ← /handoff:handoff-stop — עוצר את הלולאה ומסכם את היום
   agents/reviewer.md    ← הבודק: קורא את השינוי, לא משנה כלום
   hooks/                ← מציין ב-status כשריצה מחכה לאישור שלך
   templates/            ← מה ש-init מעתיק לריפו שלך

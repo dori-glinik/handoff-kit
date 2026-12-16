@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.2
+
+- **`/handoff:handoff-stop`.** Stops this session's loop (fixed-interval via CronList/CronDelete, self-paced
+  via ScheduleWakeup `stop: true`), releases the lock only if this session holds it, and prints an
+  end-of-day summary. A run in progress finishes first.
+- **Self-paced loop, recommended:** `/loop /handoff:handoff-next` with no interval. At the end of each
+  tick `node scripts/handoff-delay.mjs` picks the wait: a prompt ran or one is pending ⇒ 2 min; empty
+  queue ⇒ 10, 20, 40, then 60 min. Counter in `.handoff/idle`. Pure logic in `scripts/lib/loop-delay.mjs`,
+  with a test. `/loop 2m` still works.
+- `handoff-init` copies the delay script and adds `handoff:delay` to package.json.
+
 ## v1.2.1 — first public release
 
 The mechanism as it has been used in a real project, made generic.

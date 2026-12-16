@@ -4,7 +4,7 @@ A file-based workflow for **Claude Chat (architect) → Claude Code (implementer
 
 - Claude Chat discusses the task with you and, after you approve, writes a prompt to
   `.handoff/queue/<PREFIX>-NN.md` in your repo.
-- Claude Code (one session, `/loop 2m /handoff:handoff-next`) picks the lowest pending ID, takes an
+- Claude Code (one session, `/loop /handoff:handoff-next` — self-paced: every 2 min while there is work, backing off to 60 min when idle) picks the lowest pending ID, takes an
   atomic session lock with a heartbeat, does the work, runs a **read-only reviewer subagent** on the
   diff, and writes `.handoff/result.md` in a fixed structure.
 - Claude Chat reads the result **and the actual diff**, and reports back to you.

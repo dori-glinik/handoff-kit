@@ -119,8 +119,15 @@ else {
 writeIfMissing(".claude/review-rules.md", read(join(T, "review-rules.md")));
 writeIfMissing(".claude/loop.md", read(join(T, "loop.md")));
 
-// 7. Stats script + test, and a package.json entry if there is a package.json.
-for (const rel of ["scripts/handoff-stats.mjs", "scripts/lib/log-stats.mjs", "scripts/lib/log-stats.test.mjs"]) {
+// 7. Stats + loop-delay scripts with their tests, and package.json entries if there is a package.json.
+for (const rel of [
+  "scripts/handoff-stats.mjs",
+  "scripts/lib/log-stats.mjs",
+  "scripts/lib/log-stats.test.mjs",
+  "scripts/handoff-delay.mjs",
+  "scripts/lib/loop-delay.mjs",
+  "scripts/lib/loop-delay.test.mjs",
+]) {
   const dst = join(root, rel);
   if (existsSync(dst)) skipped.push(`${rel} (כבר קיים)`);
   else {
@@ -133,12 +140,19 @@ const pj = join(root, "package.json");
 if (existsSync(pj)) {
   const pkg = JSON.parse(read(pj));
   pkg.scripts ??= {};
-  if (pkg.scripts["handoff:stats"]) skipped.push('package.json ("handoff:stats" כבר קיים)');
-  else {
-    pkg.scripts["handoff:stats"] = "node scripts/handoff-stats.mjs";
-    writeFileSync(pj, JSON.stringify(pkg, null, 2) + "\n");
-    done.push('package.json (נוסף "handoff:stats")');
+  let changed = false;
+  for (const [name, cmd] of [
+    ["handoff:stats", "node scripts/handoff-stats.mjs"],
+    ["handoff:delay", "node scripts/handoff-delay.mjs"],
+  ]) {
+    if (pkg.scripts[name]) skipped.push(`package.json ("${name}" כבר קיים)`);
+    else {
+      pkg.scripts[name] = cmd;
+      changed = true;
+      done.push(`package.json (נוסף "${name}")`);
+    }
   }
+  if (changed) writeFileSync(pj, JSON.stringify(pkg, null, 2) + "\n");
 }
 
 console.log("נוצר/עודכן:");
