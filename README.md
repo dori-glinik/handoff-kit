@@ -10,16 +10,37 @@ A file-based workflow for **Claude Chat (architect) → Claude Code (implementer
 - Claude Chat reads the result **and the actual diff**, and reports back to you.
 - Every run is a row in `.handoff/log.md` (machine minutes vs. human minutes, reviewer findings).
 
-## Install
+## Install — once per machine
 
 ```
-claude plugin marketplace add ../handoff-kit     # path to this repo; must start with ./ or ../
+claude plugin marketplace add dori-glinik/handoff-kit
 claude plugin install handoff@handoff-kit
 ```
 
-Then, inside Claude Code at the root of your repo: `/handoff:handoff-init`. Start a new session afterwards.
+The first command fetches the kit from GitHub into Claude Code's own plugin cache
+(`~/.claude/plugins`), not into your project; the second installs it. No clone, no folder to keep.
+The install is user scope (the default): the plugin is available in **every project on this machine**.
 
-To try it for one session without installing: `claude --plugin-dir ./handoff-kit/plugin`.
+## Set up — once per project
+
+Inside Claude Code, at the root of each repo: `/handoff:handoff-init`, then start a new session.
+That is what creates `.handoff/`, the settings and the project's own ID prefix.
+Three projects = one install + three `init` runs, with three different prefixes.
+
+## Update
+
+```
+claude plugin update handoff@handoff-kit
+```
+
+Then `/reload-plugins` (or a new session), and re-run `/handoff:handoff-init` in each project — it
+refreshes `scripts/handoff.mjs` to match the new skills. Auto-update is **off** by default for a
+third-party marketplace like this one, so updates happen only when you run this.
+
+**Developing the kit itself:** add the marketplace from a local clone instead
+(`claude plugin marketplace add ../handoff-kit` — the path must start with `./` or `../`); plugins
+then load in place from that folder. For one session without installing:
+`claude --plugin-dir ../handoff-kit/plugin`.
 
 ## Four commands
 

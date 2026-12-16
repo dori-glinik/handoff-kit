@@ -40,14 +40,28 @@
 
 ## התקנה — בקצרה
 
+**פעם אחת למחשב:**
+
 ```
-claude plugin marketplace add ../handoff-kit
+claude plugin marketplace add dori-glinik/handoff-kit
 claude plugin install handoff@handoff-kit
 ```
 
-ואז, בתוך קלוד קוד, בתיקיית הפרויקט: `/handoff:handoff-init`.
+הפקודה הראשונה מושכת את הקיט מ-GitHub למטמון של קלוד קוד (`~/.claude/plugins`) — לא לתיקיית
+הפרויקט. השנייה מתקינה. לא צריך להוריד, לא צריך תיקייה.
+
+**פעם אחת לכל פרויקט:** בתוך קלוד קוד, בתיקיית הפרויקט — `/handoff:handoff-init`.
 
 **ההסבר המלא, צעד-צעד:** [docs/02-install.he.md](docs/02-install.he.md).
+
+## שאלות נפוצות
+
+- **צריך להוריד את הקיט?** לא. `marketplace add` מושך אותו מ-GitHub בעצמו.
+- **איפה הקיט יושב?** במטמון של קלוד קוד במחשב (`~/.claude/plugins`), לא בתוך אף פרויקט.
+- **בכמה פרויקטים אפשר?** בלי הגבלה. התקנה אחת למחשב, ו-`/handoff:handoff-init` בכל פרויקט — כל אחד עם קידומת משלו.
+- **שני חשבונות Claude באותו מחשב?** ה-plugin מותקן במחשב (בתיקיית ההגדרות של קלוד קוד), לא בחשבון — כך שניהם רואים אותו, כל עוד הם באותו משתמש של המחשב.
+- **פרויקט שכבר יש בו handoff?** `/handoff:handoff-init` מזהה את מה שקיים: לא דורס את היומן ואת חוקי הפרויקט, ומרענן את קובצי הקיט (עם גיבוי `.bak`).
+- **איך מעדכנים?** `claude plugin update handoff@handoff-kit`, ואז `/handoff:handoff-init` שוב בכל פרויקט. עדכון אוטומטי כבוי.
 
 ## ארבע פקודות
 

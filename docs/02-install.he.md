@@ -10,51 +10,36 @@
 | **Git Bash** (רק ב-Windows) | מגיע עם git ל-Windows | קלוד קוד ב-Windows מריץ דרכו פקודות. הסקילים עצמם מריצים רק `node` ו-`git` |
 | **חשבון Claude** עם קלוד צ'אט | | לצד של הארכיטקט |
 
-## שלב 1 — להוריד את הקיט
+## שני סוגי צעדים: פעם אחת למחשב, פעם אחת לכל פרויקט
 
-שים את הקיט **ליד** הפרויקטים שלך, לא בתוכם. למשל:
+| מה | כמה פעמים | איפה |
+|---|---|---|
+| **התקנת ה-plugin** (שלב 1) | **פעם אחת למחשב** | בכל טרמינל, מכל תיקייה |
+| **`/handoff:handoff-init`** (שלב 2 והלאה) | **פעם אחת לכל פרויקט** | בתוך הפרויקט |
 
-```
-D:\Dev\handoff-kit      ← הקיט
-D:\Dev\my-project       ← הפרויקט שלך
-```
+**דוגמה:** שלושה פרויקטים ב-`D:\Dev` = התקנה אחת + שלוש הרצות של init, עם שלוש קידומות שונות
+(למשל `KS`, `AB`, `WEB`). ההתקנה היא מה שנותן את הפקודות; init הוא מה שיוצר בפרויקט את
+`.handoff/`, את ההגדרות ואת הקידומת שלו.
 
-```
-cd D:\Dev
-git clone <כתובת הריפו של הקיט> handoff-kit
-```
+## שלב 1 — להתקין את ה-plugin (פעם אחת למחשב)
 
-## שלב 2 — להתקין את ה-plugin בקלוד קוד
-
-**plugin** = חבילה שמוסיפה לקלוד קוד פקודות, בודקים ו-hooks. מתקינים פעם אחת, והוא זמין בכל
-הפרויקטים.
-
-**marketplace** = "חנות" של plugins. הקיט הוא חנות קטנה עם plugin אחד. מוסיפים אותה מהתיקייה
-המקומית:
+**plugin** = חבילה שמוסיפה לקלוד קוד פקודות, בודקים ו-hooks.
+**marketplace** = "חנות" של plugins. הקיט הוא חנות קטנה עם plugin אחד, והיא יושבת ב-GitHub.
 
 ```
-cd D:\Dev\my-project
-claude plugin marketplace add ../handoff-kit
+claude plugin marketplace add dori-glinik/handoff-kit
 claude plugin install handoff@handoff-kit
 ```
 
-⚠️ הנתיב **חייב** להתחיל ב-`./` או `../`.
+**מה קורה כאן:** הפקודה הראשונה מושכת את הקיט מ-GitHub למטמון של קלוד קוד במחשב
+(`~/.claude/plugins`) — **לא** לתיקיית הפרויקט. השנייה מתקינה אותו. לא צריך `git clone`, לא צריך
+תיקייה של הקיט, ולא צריך חשבון GitHub (הריפו ציבורי).
 
-**רק לפרויקט הזה, בלי לגעת בשאר:** הוסף `--scope local` לשתי הפקודות. ההתקנה נרשמת אז
-ב-`.claude/settings.local.json` של הפרויקט (שלא נכנס ל-git), והפקודות זמינות רק בו:
+**התקנה למשתמש (ברירת המחדל):** ה-plugin זמין בכל פרויקט במחשב הזה, בכל נתיב.
+(יש גם `--scope project` — נרשם ב-`.claude/settings.json` של הפרויקט ונכנס ל-git, כך שכל מי
+שעובד על הריפו מקבל אותו — ו-`--scope local`, לפרויקט אחד ולך בלבד. בדרך כלל לא צריך.)
 
-```
-claude plugin marketplace add ../handoff-kit --scope local
-claude plugin install handoff@handoff-kit --scope local
-```
-
-**לנסות בלי להתקין** (לסשן אחד בלבד):
-
-```
-claude --plugin-dir ../handoff-kit/plugin
-```
-
-## שלב 3 — להקים בפרויקט
+## שלב 2 — להקים בפרויקט (פעם אחת לכל פרויקט)
 
 פתח את קלוד קוד בתיקיית הפרויקט והקלד:
 
@@ -72,18 +57,18 @@ claude --plugin-dir ../handoff-kit/plugin
 - `.claude/review-rules.md` — חוקי הפרויקט לבודק (ריק — אתה ממלא)
 - `scripts/handoff.mjs` — הסקריפט היחיד של המנגנון: בחירה, מנעול, פעימה, יומן, שחרור, המתנה, סטטיסטיקה
 
-## שלב 4 — לאשר הרשאות (אתה, לא קלוד)
+## שלב 3 — לאשר הרשאות (אתה, לא קלוד)
 
 פתח את `.claude/settings.local.json.proposed`, קרא (ההסבר ב-[04-permissions.he.md](04-permissions.he.md)),
 מחק מה שלא נוח לך, ושנה את השם ל-`.claude/settings.local.json`.
 
 **למה אתה ולא קלוד?** כי קלוד קוד שיכול לכתוב לעצמו הרשאות — ההרשאות שלו לא שומרות על כלום.
 
-## שלב 5 — למלא את חוקי הפרויקט
+## שלב 4 — למלא את חוקי הפרויקט
 
 `.claude/review-rules.md`: מה **אסור** בפרויקט שלך. דוגמאות בתוך הקובץ. 5 שורות טובות עדיפות על 50.
 
-## שלב 6 — קומיט וסשן חדש
+## שלב 5 — קומיט וסשן חדש
 
 ```
 git add .gitignore .claude/settings.json .claude/review-rules.md .claude/loop.md CLAUDE.md .handoff/log.md scripts/
@@ -92,7 +77,7 @@ git commit -m "handoff: הקמה"
 
 **סגור את הסשן (`/exit`) ופתח חדש.** סשן פתוח לא טוען הרשאות ו-plugins שהשתנו בזמן שהוא רץ.
 
-## שלב 7 — קלוד צ'אט
+## שלב 6 — קלוד צ'אט
 
 ר' [06-chat-side.he.md](06-chat-side.he.md): מעלים את `chat-skill/SKILL.md` לחשבון, ומחברים את
 הצ'אט לתיקיית הפרויקט.
@@ -129,11 +114,30 @@ git ls-remote origin                                                    # לא �
 ## עדכון הקיט
 
 ```
-cd D:\Dev\handoff-kit && git pull
-claude plugin marketplace update handoff-kit
+claude plugin update handoff@handoff-kit
 ```
 
-ואז סשן חדש.
+ואז `/reload-plugins` בסשן פתוח (או סשן חדש), ו-**`/handoff:handoff-init` שוב בכל פרויקט** — הוא
+מרענן את `scripts/handoff.mjs` ואת שאר קובצי הקיט לגרסה החדשה (עם גיבוי `.bak` למה שנדרס).
+
+**עדכון אוטומטי כבוי.** ל-marketplace שאינו של Anthropic, קלוד קוד לא מעדכן לבד — רק כשמריצים
+את הפקודה. וגם אז, רק אם הגרסה בקיט עלתה.
+
+---
+
+## למפתחי הקיט — התקנה מעותק מקומי
+
+מי שעורך את הקיט עצמו מוסיף את ה-marketplace מהתיקייה המקומית במקום מ-GitHub. כך ה-plugin נטען
+ישירות מהתיקייה, ושינוי בקיט נראה בלי לדחוף:
+
+```
+claude plugin marketplace add ../handoff-kit
+claude plugin install handoff@handoff-kit
+```
+
+⚠️ הנתיב **חייב** להתחיל ב-`./` או `../`.
+
+לנסות לסשן אחד בלי להתקין: `claude --plugin-dir ../handoff-kit/plugin`.
 
 ## הסרה
 
