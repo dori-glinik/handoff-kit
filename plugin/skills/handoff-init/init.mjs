@@ -119,32 +119,27 @@ else {
 writeIfMissing(".claude/review-rules.md", read(join(T, "review-rules.md")));
 writeIfMissing(".claude/loop.md", read(join(T, "loop.md")));
 
-// 7. Stats + loop-delay scripts with their tests, and package.json entries if there is a package.json.
-for (const rel of [
-  "scripts/handoff-stats.mjs",
-  "scripts/lib/log-stats.mjs",
-  "scripts/lib/log-stats.test.mjs",
-  "scripts/handoff-delay.mjs",
-  "scripts/lib/loop-delay.mjs",
-  "scripts/lib/loop-delay.test.mjs",
-]) {
-  const dst = join(root, rel);
-  if (existsSync(dst)) skipped.push(`${rel} (כבר קיים)`);
-  else {
-    mkdirSync(dirname(dst), { recursive: true });
-    copyFileSync(join(T, rel), dst);
-    done.push(rel);
-  }
+// 7. The handoff script — ALWAYS refreshed: it belongs to the kit, not to the project, and the
+//    skills of this plugin version expect this version of it. The allow list names this exact path.
+const S = resolve(here, "..", "..", "scripts", "handoff.mjs");
+const hs = join(root, "scripts", "handoff.mjs");
+mkdirSync(dirname(hs), { recursive: true });
+const hadScript = existsSync(hs);
+const same = hadScript && read(hs) === read(S);
+if (same) skipped.push("scripts/handoff.mjs (כבר בגרסה הנוכחית)");
+else {
+  copyFileSync(S, hs);
+  done.push(`scripts/handoff.mjs (${hadScript ? "עודכן לגרסת ה-plugin" : "נוצר"})`);
 }
+// Scripts of older kit versions: not deleted (they are the user's files now) — just listed.
+const legacy = ["scripts/handoff-stats.mjs", "scripts/handoff-delay.mjs", "scripts/lib/log-stats.mjs", "scripts/lib/log-stats.test.mjs", "scripts/lib/loop-delay.mjs", "scripts/lib/loop-delay.test.mjs"].filter((r) => existsSync(join(root, r)));
+
 const pj = join(root, "package.json");
 if (existsSync(pj)) {
   const pkg = JSON.parse(read(pj));
   pkg.scripts ??= {};
   let changed = false;
-  for (const [name, cmd] of [
-    ["handoff:stats", "node scripts/handoff-stats.mjs"],
-    ["handoff:delay", "node scripts/handoff-delay.mjs"],
-  ]) {
+  for (const [name, cmd] of [["handoff:stats", "node scripts/handoff.mjs stats"]]) {
     if (pkg.scripts[name]) skipped.push(`package.json ("${name}" כבר קיים)`);
     else {
       pkg.scripts[name] = cmd;
@@ -167,6 +162,9 @@ if (localExists) {
     "⚠️ .claude/settings.local.json כבר קיים (למשל מהתקנת ה-plugin עם --scope local). אל תשנה את שם ההצעה — " +
       "זה ידרוס אותו. העתק רק את הבלוק \"permissions\" מההצעה לתוך הקובץ הקיים.",
   );
+}
+if (legacy.length) {
+  console.log(`מגרסה ישנה של הקיט (כבר לא בשימוש — scripts/handoff.mjs מחליף אותם; למחוק אם תרצה): ${legacy.join(", ")}`);
 }
 if (env) {
   console.log(

@@ -53,7 +53,7 @@
 
 ## בסוף היום
 
-- `node scripts/handoff-stats.mjs` (או `npm run handoff:stats`) — כמה זמן הלך על מה.
+- `node scripts/handoff.mjs stats` (או `npm run handoff:stats`) — כמה זמן הלך על מה.
 - היומן (`.handoff/log.md`) נכנס ל-git. כדאי לקמט אותו מדי פעם.
 - **`/handoff:handoff-stop`** — עוצר את הלולאה, משחרר את המנעול אם הוא שלך, ומדפיס סיכום: כמה ריצות היום, מה הייתה האחרונה, ומה מחכה בתור.
 - גם בלי זה, הלולאה מתה כשסוגרים את הסשן. מחר פותחים מחדש.

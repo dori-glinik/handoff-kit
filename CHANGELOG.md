@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.3.0
+
+**Why:** in v1.2.x the skills ran shell blocks (`echo`, `printf`, `mv`, `rm`, `date`, `stat`, `sed`…).
+Under the proposed allow list those blocks were not covered, so a fresh install stopped on permission
+prompts — and in a loop, with nobody there to approve, the run stalled.
+
+- **One script for all the bookkeeping: `plugin/scripts/handoff.mjs`.** Subcommands `pick`, `lock`
+  (atomic `openSync(..., 'wx')`; `ok` / `resumed` / `abandoned→taken` / `held by other`; also writes
+  the `started` log row and the baseline), `beat`, `changed` (the run's files, for the reviewer),
+  `close` (closes the run's log row in place and prints the 3 stats lines), `release`, `delay`
+  (`--ran`, `--dry`, `--reset`), `status`, `stop`, `stats`. No dependencies; Windows, macOS, Linux —
+  no `stat -c` / `date -d` differences any more. Unit tests: `plugin/scripts/handoff.test.mjs`.
+- `handoff-init` copies it to `scripts/handoff.mjs` and **refreshes it on every re-run** (it belongs
+  to the kit). Old kit scripts (`handoff-stats.mjs`, `handoff-delay.mjs`, `scripts/lib/`) are listed,
+  not deleted. `npm run handoff:stats` → `node scripts/handoff.mjs stats`.
+- **All four skills call only that script, git and npm.** The reviewer agent uses `Read`/`Grep`/`Glob`,
+  read-only git and `handoff.mjs changed` — no `cat`/`stat`/`ls`.
+- **Allow list: 12 lines** instead of 30, one rule for the whole mechanism:
+  `Bash(node scripts/handoff.mjs *)` (exact path — `node *handoff.mjs *` would also match
+  `node -e "<code>" handoff.mjs x`). `npm run *` / `npx --no-install *` are marked "convenient, not
+  safe" in docs/04.
+- **Deny:** `Read(.env*)`, `Read(**/.env*)`, `Bash(cat .env*)`.
+- Pending count for the loop delay now includes legacy `prompt.md` and goes by the id in the
+  prompt's header, not the file name. The delay also runs on a tick that stopped (`STOP`, `blocked`).
+- README: the four commands, and `/loop /handoff:handoff-next` as the recommended way to run it.
+
 ## v1.2.2
 
 - **`/handoff:handoff-stop`.** Stops this session's loop (fixed-interval via CronList/CronDelete, self-paced

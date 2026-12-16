@@ -9,7 +9,10 @@
       "Bash(git branch -D*)",
       "Bash(rm -rf*)",
       "Bash(rm -r*)",
-      "Bash(rm -fr*)"
+      "Bash(rm -fr*)",
+      "Read(.env*)",
+      "Read(**/.env*)",
+      "Bash(cat .env*)"
     ]
   }
 }

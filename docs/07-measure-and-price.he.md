@@ -23,7 +23,7 @@
 - **אנוש** = כמה זמן **אתה** השקעת: לחשוב עם הצ'אט, לקרוא, להחליט.
 
 ```
-node scripts/handoff-stats.mjs        # או: npm run handoff:stats
+node scripts/handoff.mjs stats        # או: npm run handoff:stats
 ```
 
 ```

@@ -1,6 +1,6 @@
 ---
 name: handoff-init
-description: Set up the handoff mechanism (Claude Chat writes prompts to a queue, Claude Code runs them, a reviewer checks the diff) in the current repository — .handoff/ folders and log, .gitignore, deny rules, a proposed allow list, a CLAUDE.md section, review rules, and the stats script. Use when the user runs /handoff:handoff-init or asks to install or set up the handoff workflow in this repo.
+description: Set up the handoff mechanism (Claude Chat writes prompts to a queue, Claude Code runs them, a reviewer checks the diff) in the current repository — .handoff/ folders and log, .gitignore, deny rules, a proposed allow list, a CLAUDE.md section, review rules, and the handoff script (scripts/handoff.mjs). Also re-run it to update an existing setup after the plugin was updated. Use when the user runs /handoff:handoff-init or asks to install or set up the handoff workflow in this repo.
 argument-hint: "[PREFIX] [first-module] [push=yes|no] [env=yes|no]"
 disable-model-invocation: true
 ---
@@ -34,6 +34,13 @@ node "<Base directory>/init.mjs" --prefix KS --module setup --push no --env no
 
 מתיקיית השורש של הריפו (איפה שיש `.git`). הדפס את הפלט כמות שהוא.
 
+קלוד קוד ישאל את המשתמש לפני הפקודה הזו — היא רצה פעם אחת, לפני שיש הרשאות. זה בסדר.
+
+**עדכון של התקנה קיימת** (אחרי עדכון ה-plugin): אותה פקודה, עם אותן תשובות. היא לא מכפילה כלום,
+ו**תמיד** מרעננת את `scripts/handoff.mjs` לגרסה של ה-plugin — הוא קובץ של הקיט, לא של הפרויקט.
+סקריפטים ישנים של הקיט (`scripts/handoff-stats.mjs`, `scripts/handoff-delay.mjs`, `scripts/lib/`)
+לא נמחקים — הסקריפט מדפיס אותם, והמשתמש מחליט.
+
 ## 3. הרשאות — המשתמש מחליט, לא אתה
 
 הסקריפט **לא** כותב `.claude/settings.local.json`. הוא כותב **הצעה**:
@@ -53,11 +60,14 @@ node "<Base directory>/init.mjs" --prefix KS --module setup --push no --env no
 `--scope local`): לא לשנות שם, כי זה ידרוס אותו. במקום זה — להעתיק רק את הבלוק `"permissions"`
 מההצעה לתוך הקובץ הקיים.
 
+**בעדכון מגרסה ישנה (לפני 1.3.0):** רשימת ה-allow קטנה — את `echo`, `printf`, `cat`, `mv`,
+`rm .handoff/lock` ודומיהם כבר לא צריך. להחליף את הבלוק `"permissions"` הקיים בזה שבהצעה.
+
 **אל תשנה את שם הקובץ בעצמך, ואל תעתיק אותו.**
 
 אם ענו "כן" על קובץ env — הסבר שלא נוספה הרשאה כללית ל-`dotenv`: הרשאה כזו הייתה מאפשרת לכל
 סקריפט לקרוא את הסודות. במקום זה — לעטוף כל סקריפט שצריך אותם ב-`package.json` ולהריץ
-`npm run <שם>`, שכבר מותר.
+`npm run <שם>`, שכבר מותר. ורשימת ה-deny חוסמת לקלוד לקרוא קובצי `.env*` בעצמו.
 
 ## 4. חוקי הפרויקט
 
@@ -71,7 +81,7 @@ node "<Base directory>/init.mjs" --prefix KS --module setup --push no --env no
 מה עכשיו:
 1. אשר (או ערוך) את .claude/settings.local.json.proposed ושנה את שמו — ר' למעלה.
 2. מלא את .claude/review-rules.md.
-3. קומיט: git add .gitignore .claude/settings.json .claude/review-rules.md .claude/loop.md CLAUDE.md .handoff/log.md scripts/
+3. קומיט: git add .gitignore .claude/settings.json .claude/review-rules.md .claude/loop.md CLAUDE.md .handoff/log.md scripts/handoff.mjs
 4. סגור את הסשן הזה (/exit) ופתח חדש — סשן פתוח לא טוען הגדרות חדשות.
 5. בסשן החדש: /handoff:handoff-status
 6. ואז: /loop /handoff:handoff-next   (ובסוף היום: /handoff:handoff-stop)

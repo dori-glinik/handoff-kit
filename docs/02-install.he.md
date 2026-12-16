@@ -7,7 +7,7 @@
 | **Claude Code** | `claude --version` | טרמינל או אפליקציית הדסקטופ |
 | **git** | `git --version` | |
 | **Node 18 ומעלה** | `node --version` | מריץ את ה-hook ואת סקריפט הסטטיסטיקה |
-| **Git Bash** (רק ב-Windows) | מגיע עם git ל-Windows | הפקודות בסקילים כתובות ל-bash |
+| **Git Bash** (רק ב-Windows) | מגיע עם git ל-Windows | קלוד קוד ב-Windows מריץ דרכו פקודות. הסקילים עצמם מריצים רק `node` ו-`git` |
 | **חשבון Claude** עם קלוד צ'אט | | לצד של הארכיטקט |
 
 ## שלב 1 — להוריד את הקיט
@@ -70,7 +70,7 @@ claude --plugin-dir ../handoff-kit/plugin
 - `.claude/settings.local.json.proposed` — **הצעה** לרשימת "מותר בלי לשאול"
 - סעיף ב-`CLAUDE.md`
 - `.claude/review-rules.md` — חוקי הפרויקט לבודק (ריק — אתה ממלא)
-- `scripts/handoff-stats.mjs` — סטטיסטיקה מהיומן
+- `scripts/handoff.mjs` — הסקריפט היחיד של המנגנון: בחירה, מנעול, פעימה, יומן, שחרור, המתנה, סטטיסטיקה
 
 ## שלב 4 — לאשר הרשאות (אתה, לא קלוד)
 

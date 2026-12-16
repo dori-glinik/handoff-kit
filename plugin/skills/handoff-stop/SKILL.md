@@ -5,7 +5,7 @@ description: Stop the handoff loop in this session (fixed-interval /loop 2m /han
 
 # `/handoff:handoff-stop` — עצירת הלולאה וסיכום יום
 
-עוצר רק את **הלולאה של הסשן הזה**. לא נוגע ביומן, בתור או בקבצי הריצה — חוץ ממנעול שהוא שלך.
+עוצר רק את **הלולאה של הסשן הזה**. לא נוגע ביומן או בתור — רק במנעול, אם הוא שלך.
 
 ## 1. אם יש ריצה באמצע — לא לעצור באמצע
 
@@ -16,53 +16,23 @@ description: Stop the handoff loop in this session (fixed-interval /loop 2m /han
 
 ## 2. לבטל את הלולאה
 
-יש שני סוגי לולאה. בודקים את שניהם:
+יש שני סוגי לולאה. בודקים את שניהם — אלה כלים של Claude Code, לא פקודות shell:
 
 - **מרווח קבוע** (`/loop 2m /handoff:handoff-next`): `CronList` ⇒ כל משימה שהפרומפט שלה מכיל
   `handoff-next` ⇒ `CronDelete` עם ה-ID שלה. אם אין כזו — "אין לולאה במרווח קבוע".
-- **self-paced** (`/loop /handoff:handoff-next`): הסבב הבא מתוזמן ב-`ScheduleWakeup`. מבטלים
-  בקריאה ל-`ScheduleWakeup` עם `stop: true` בלבד, בלי שדות אחרים. זו הדרך היחידה שמתועדת.
-  אם הכלי לא זמין בסשן — אין לולאה כזו, ואין מה לבטל.
+- **self-paced** (`/loop /handoff:handoff-next`): `ScheduleWakeup` עם `stop: true`. כך מבטלים
+  התעוררות ממתינה (מתועד). אם הכלי לא זמין בסשן — אין מה לבטל.
 
-מאפסים את מונה ההאטה, כדי שהפעלה מחדש תתחיל מ-2 דקות:
-
-```bash
-rm -f .handoff/idle
-```
-
-## 3. לשחרר מנעול — רק אם הוא שלך
+## 3. מנעול, מונה וסיכום — פקודה אחת
 
 ```bash
-me="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_PID:+pid-$CLAUDE_PID}}"
-[ -z "$me" ] && [ -s .handoff/session-id ] && me=$(cat .handoff/session-id)
-if [ -f .handoff/lock ]; then
-  if grep -q "\"session\":\"$me\"" .handoff/lock; then
-    id=$(grep -oE '"id":"[^"]*"' .handoff/lock | cut -d'"' -f4)
-    rm .handoff/lock
-    echo "$id · נעצר (handoff-stop) · $(date +%H:%M:%S)" > .handoff/status
-    echo "מנעול: שוחרר ($id)"
-  else
-    echo "מנעול: של סשן אחר — לא נגעתי"
-  fi
-else
-  echo "מנעול: אין"
-fi
+node scripts/handoff.mjs stop
 ```
+
+היא: מאפסת את מונה ההאטה (כך שהפעלה מחדש מתחילה מ-2 דקות), משחררת את המנעול **רק אם הוא של
+הסשן הזה**, ומדפיסה: ריצות היום, הריצה האחרונה, מה בתור, ופרומפט ממתין אם יש.
 
 **מנעול של סשן אחר — לא נוגעים**, גם אם הוא נראה נטוש. ההחלטה לקחת מנעול נטוש שייכת לסשן שמתחיל
 ריצה (`/handoff:handoff-next` צעד 3), לא למי שעוצר.
 
-## 4. סיכום — הדפס למסך
-
-```bash
-today=$(date +%Y-%m-%d)
-echo "ריצות היום: $(grep -cE "^\| [A-Z][A-Z0-9]*-[0-9]+[a-z]? \|[^|]*\| $today " .handoff/log.md)"
-last=$(grep -E '^\| [A-Z][A-Z0-9]*-[0-9]' .handoff/log.md | tail -n 1 | awk -F'|' '{gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$5); gsub(/^ +| +$/,"",$6); print $2" · "$6" · סיום "$5}')
-echo "אחרונה: ${last:-אין}"
-q=$(ls .handoff/queue/ 2>/dev/null | grep '\.md$' | sed 's/\.md$//' | sort -V | tr '\n' ' ')
-echo "בתור: ${q:-ריק}"
-echo "להפעלה מחדש: /loop /handoff:handoff-next"
-```
-
-את הפלט מדפיסים כמות שהוא, בתוך גדר ` ```text `. אם יש בתור פריט שאין לו שורה סופית ביומן —
-מוסיפים שורה: "שים לב: <ID> ממתין, ולא ירוץ עד שתפעיל את הלולאה מחדש."
+את הפלט מדפיסים כמות שהוא, בתוך גדר ` ```text `.

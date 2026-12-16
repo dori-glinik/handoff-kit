@@ -49,6 +49,17 @@ claude plugin install handoff@handoff-kit
 
 **ההסבר המלא, צעד-צעד:** [docs/02-install.he.md](docs/02-install.he.md).
 
+## ארבע פקודות
+
+| פקודה | מה היא עושה |
+|---|---|
+| `/handoff:handoff-init` | מקימה את המנגנון בריפו שלך (ומעדכנת אותו אחרי עדכון של ה-plugin) |
+| `/loop /handoff:handoff-next` | **ההפעלה המומלצת.** לולאה שקובעת לעצמה את הקצב: כל 2 דקות כשיש עבודה, ומאטה ל-10, 20, 40 ועד 60 דקות כשהתור ריק |
+| `/handoff:handoff-status` | מה קורה עכשיו — מנעול, פעימה, תור, ריצה אחרונה. קריאה בלבד |
+| `/handoff:handoff-stop` | סוף היום: עוצרת את הלולאה, משחררת את המנעול של הסשן, ומדפיסה סיכום |
+
+`/handoff:handoff-next` לבד מריץ סבב אחד. `/loop 2m /handoff:handoff-next` — מרווח קבוע של 2 דקות.
+
 ## המסמכים
 
 | מסמך | מה יש בו |
@@ -64,11 +75,12 @@ claude plugin install handoff@handoff-kit
 ## מה יש בקיט
 
 ```
-plugin/                 ← ה-plugin לקלוד קוד: שלוש פקודות, בודק, hook, תבניות
+plugin/                 ← ה-plugin לקלוד קוד: ארבע פקודות, סקריפט, בודק, hook, תבניות
   skills/handoff-next   ← /handoff:handoff-next — מבצע את הפרומפט הבא בתור
   skills/handoff-status ← /handoff:handoff-status — מה קורה עכשיו (קריאה בלבד)
   skills/handoff-init   ← /handoff:handoff-init — מקים הכול בריפו שלך
   skills/handoff-stop   ← /handoff:handoff-stop — עוצר את הלולאה ומסכם את היום
+  scripts/handoff.mjs   ← כל הניהול (תור, מנעול, פעימה, יומן, המתנה) בסקריפט אחד — הרשאה אחת
   agents/reviewer.md    ← הבודק: קורא את השינוי, לא משנה כלום
   hooks/                ← מציין ב-status כשריצה מחכה לאישור שלך
   templates/            ← מה ש-init מעתיק לריפו שלך

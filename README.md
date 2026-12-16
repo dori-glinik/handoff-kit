@@ -21,16 +21,27 @@ Then, inside Claude Code at the root of your repo: `/handoff:handoff-init`. Star
 
 To try it for one session without installing: `claude --plugin-dir ./handoff-kit/plugin`.
 
+## Four commands
+
+| Command | What it does |
+|---|---|
+| `/handoff:handoff-init` | Sets the mechanism up in your repo (re-run it after updating the plugin) |
+| `/loop /handoff:handoff-next` | **The recommended way to run it.** Self-paced: a tick every 2 min while there is work, backing off to 10 → 20 → 40 → 60 min when the queue is empty. (`/handoff:handoff-next` alone runs one tick; `/loop 2m /handoff:handoff-next` is a fixed interval.) |
+| `/handoff:handoff-status` | What is happening now — lock, heartbeat, queue, last run. Read-only |
+| `/handoff:handoff-stop` | End of the day: cancels the loop, releases this session's lock, prints a summary |
+
 ## Contents
 
-- `plugin/` — the Claude Code plugin: `handoff-next`, `handoff-status`, `handoff-init` skills, the
-  `reviewer` agent, a `PermissionRequest` hook (display only — writes "waiting for approval" to
-  `.handoff/status`, never decides), and the templates `handoff-init` copies.
+- `plugin/` — the Claude Code plugin: the four skills above, the `reviewer` agent, a
+  `PermissionRequest` hook (display only — writes "waiting for approval" to `.handoff/status`,
+  never decides), and the templates `handoff-init` copies.
+- `plugin/scripts/handoff.mjs` — **all** the bookkeeping (pick, atomic lock, heartbeat, log,
+  release, loop delay, status, stats) in one dependency-free Node script. `handoff-init` copies it to
+  `scripts/handoff.mjs`, so the whole mechanism needs one permission line:
+  `Bash(node scripts/handoff.mjs *)`. The skills contain no `echo`/`mv`/`rm`/`date` blocks.
 - `chat-skill/SKILL.md` — the skill for Claude Chat.
 - `docs/` — full documentation, in Hebrew (`*.he.md`). Start with [README.he.md](README.he.md).
 
-Requirements: Claude Code, git, Node 18+, a POSIX shell for the Bash tool (Git Bash on Windows).
-On macOS the `stat -c` / `date -d` calls in the skills need GNU coreutils, or the BSD equivalents
-noted in `handoff-next`.
+Requirements: Claude Code, git, Node 18+. Windows, macOS and Linux — no POSIX-specific shell calls.
 
 License: MIT.
