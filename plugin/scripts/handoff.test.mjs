@@ -2,12 +2,14 @@
 // Every test works in its own temporary folder; nothing touches a real project.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  ABANDONED_SEC, closeRow, compareIds, countPending, delay, lastStatus, nextDelay, parseHeader,
-  pick, release, statLines, takeLock,
+  ABANDONED_SEC, changedFiles, closeRow, compareIds, countPending, delay, lastStatus, nextDelay,
+  parseHeader, parseIdle, parseLogRows, pick, release, statLines, takeLock, writeBaseline,
 } from "./handoff.mjs";
 
 const HEAD = "| ID | מודול | התחלה | סיום | סטטוס | ממצאים | אנוש (דק) | סיכום בשורה | קבצים |\n|---|---|---|---|---|---|---|---|---|\n";
@@ -137,4 +139,134 @@ test("close: rewrites the same row (no new row), strips '|', and the stats lines
   assert.match(out, /\| AB-01 \| setup \| 2026-01-10 10:00 \| 2026-01-10 10:25 \| partial \| 0c\/1w\/2n \| 12 \| a \/ b \| 3 \|/);
   assert.deepEqual(statLines(out, "AB-01"), ["ריצה זו (AB-01): מכונה 25 · אנוש 12", "מודול setup: מכונה 25 · אנוש 12", "פרויקט: מכונה 25 · אנוש 12"]);
   assert.throws(() => closeRow(HEAD, "AB-99", { status: "done", end: "x" }), /אין שורה/);
+});
+
+// ---------- log rows: errors are loud, never a silent total ----------
+
+const R = (id, mod, start, end, human) => `| ${id} | ${mod} | ${start} | ${end} | done | 0c/0w/0n | ${human} | s | 1 |`;
+
+test("log rows: wrong column count ⇒ a clear error naming the row", () => {
+  const short = "| AB-09 | 2026-01-10 12:27 | 2026-01-10 12:41 | done | summary | 5 |";
+  assert.throws(() => parseLogRows(HEAD + short), /6 עמודות במקום 9: AB-09/);
+});
+
+test("log rows: a non-integer 'human' column ⇒ error, not 0", () => {
+  for (const bad of ["—", "", "abc", "12.5"]) {
+    assert.throws(() => parseLogRows(HEAD + R("AB-05", "m", "2026-01-10 12:00", "2026-01-10 12:10", bad)), /AB-05 עמודת 'אנוש \(דק\)' אינה מספר שלם/, `value: '${bad}'`);
+  }
+});
+
+test("log rows: crossing midnight counts; an open row adds no machine time", () => {
+  const rows = parseLogRows(HEAD + [R("AB-03", "api", "2026-01-10 23:50", "2026-01-11 00:20", 15), R("AB-04", "api", "2026-01-11 09:00", "—", 5)].join("\n"));
+  assert.equal(rows[0].machineMin, 30);
+  assert.equal(rows[1].machineMin, null);
+});
+
+test("log rows: header, separator and free text are not counted", () => {
+  assert.deepEqual(parseLogRows(`# יומן\n\nטקסט חופשי | עם קו\n${HEAD}`), []);
+  assert.equal(parseLogRows(HEAD + R("AB-01", "m", "2026-01-10 10:00", "2026-01-10 10:05", 5)).length, 1);
+});
+
+test("parseIdle is lenient: missing or junk ⇒ 0", () => {
+  assert.equal(parseIdle(null), 0);
+  assert.equal(parseIdle(""), 0);
+  assert.equal(parseIdle("x"), 0);
+  assert.equal(parseIdle("-3"), 0);
+  assert.equal(parseIdle("2\n"), 2);
+});
+
+// ---------- changed: the run's files vs background ----------
+
+test("changed: an untracked folder that existed before the run is background, not the run's change", () => {
+  const root = repo();
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  mkdirSync(join(root, "old-dir"));
+  writeFileSync(join(root, "old-dir", "a.txt"), "a");
+  writeFileSync(join(root, "old-dir", "b.txt"), "b");
+  const past = Date.now() / 1000 - 3600;
+  for (const n of ["a.txt", "b.txt"]) utimesSync(join(root, "old-dir", n), past, past);
+  writeBaseline(root);
+  const base = readFileSync(join(root, ".handoff", "baseline.txt"), "utf8");
+  assert.match(base, /\?\? old-dir\/a\.txt/, "the baseline lists every untracked file, not just the folder");
+  writeFileSync(join(root, "new.txt"), "n");
+  const c = changedFiles(root);
+  const paths = c.files.map((f) => f.path);
+  assert.ok(paths.includes("new.txt"), "the new file is the run's");
+  assert.ok(!paths.includes("old-dir/a.txt") && !paths.includes("old-dir/b.txt"), `old untracked files are not the run's: ${paths}`);
+  assert.ok(c.background.includes("old-dir/a.txt"));
+});
+
+test("changed: a background file the run touched (mtime after STARTED) counts as the run's", () => {
+  const root = repo();
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  writeFileSync(join(root, "bg.txt"), "1");
+  const past = Date.now() / 1000 - 3600;
+  utimesSync(join(root, "bg.txt"), past, past);
+  writeBaseline(root);
+  const future = Date.now() / 1000 + 5;
+  utimesSync(join(root, "bg.txt"), future, future);
+  const hit = changedFiles(root).files.find((f) => f.path === "bg.txt");
+  assert.equal(hit?.why, "שונה אחרי STARTED");
+});
+
+// ---------- lock: two sessions take an abandoned lock at the same moment ----------
+
+const SCRIPT = pathToFileURL(fileURLToPath(new URL("./handoff.mjs", import.meta.url))).href;
+function racer(root, me) {
+  const code = `import(${JSON.stringify(SCRIPT)}).then((m) => console.log(m.takeLock(${JSON.stringify(root)}, "AB-02", "g", ${JSON.stringify(me)}).result))`;
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, ["-e", code], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (codeNum) => resolve({ me, out: out.trim(), err: err.trim(), code: codeNum }));
+  });
+}
+
+test("lock: two sessions taking the same abandoned lock together — exactly one wins, no crash", async () => {
+  for (let round = 0; round < 15; round++) {
+    const root = repo();
+    takeLock(root, "AB-01", "f", "dead");
+    const old = Date.now() / 1000 - ABANDONED_SEC - 60;
+    utimesSync(join(root, ".handoff", "lock"), old, old);
+    const rs = await Promise.all([racer(root, "s1"), racer(root, "s2")]);
+    for (const r of rs) assert.equal(r.code, 0, `round ${round}: ${r.me} crashed: ${r.err}`);
+    const won = rs.filter((r) => r.out === "abandoned→taken" || r.out === "ok");
+    assert.equal(won.length, 1, `round ${round}: ${JSON.stringify(rs.map((r) => [r.me, r.out]))}`);
+    assert.equal(rs.find((r) => r !== won[0]).out, "held by other");
+    assert.equal(JSON.parse(readFileSync(join(root, ".handoff", "lock"), "utf8")).session, won[0].me, "the lock is the winner's");
+  }
+});
+
+test("lock: the abandoned lock is moved aside (lock.stale-*); stale files over an hour old are deleted", () => {
+  const root = repo();
+  const ancient = join(root, ".handoff", "lock.stale-x-1");
+  writeFileSync(ancient, "{}");
+  const twoHours = Date.now() / 1000 - 7200;
+  utimesSync(ancient, twoHours, twoHours);
+  takeLock(root, "AB-01", "f", "dead");
+  const old = Date.now() / 1000 - ABANDONED_SEC - 60;
+  utimesSync(join(root, ".handoff", "lock"), old, old);
+  assert.equal(takeLock(root, "AB-02", "g", "me").result, "abandoned→taken");
+  const stale = readdirSync(join(root, ".handoff")).filter((n) => n.startsWith("lock.stale-"));
+  assert.deepEqual(stale.length, 1, `only the new one stays: ${stale}`);
+  assert.match(stale[0], /^lock\.stale-me-\d+$/);
+  assert.equal(JSON.parse(readFileSync(join(root, ".handoff", stale[0]), "utf8")).session, "dead");
+});
+
+test("lock: the other session finishes its takeover between our read and our move ⇒ we give its lock back", () => {
+  // Deterministic version of the race: session s1 runs its whole takeover INSIDE s2's window
+  // (after s2 judged the lock abandoned, before s2 moves it aside).
+  const root = repo();
+  takeLock(root, "AB-01", "f", "dead");
+  const old = Date.now() / 1000 - ABANDONED_SEC - 60;
+  utimesSync(join(root, ".handoff", "lock"), old, old);
+  let s1 = null;
+  const s2 = takeLock(root, "AB-02", "g", "s2", undefined, {
+    beforeTakeover: () => { s1 = takeLock(root, "AB-02", "g", "s1"); },
+  });
+  assert.equal(s1.result, "abandoned→taken");
+  assert.equal(s2.result, "held by other");
+  assert.equal(JSON.parse(readFileSync(join(root, ".handoff", "lock"), "utf8")).session, "s1", "s1 keeps the lock it won");
 });

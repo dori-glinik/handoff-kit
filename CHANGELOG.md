@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.3.1
+
+Fixes from the review of v1.3.0.
+
+- **Taking an abandoned lock is now safe when two sessions do it at once.** The old lock is moved
+  aside with one atomic `rename` (`.handoff/lock.stale-<session>-<time>`) instead of delete + create;
+  the session whose rename fails backs off with `held by other`. If the other session already finished
+  its takeover inside that window, the text that was moved is not the abandoned lock — it is put back
+  and this session backs off. `lock.stale-*` files older than an hour are deleted quietly.
+- **Baseline lists every untracked file** (`git status --porcelain --untracked-files=all`, like
+  `changed`). Before, an untracked folder that existed before the run was one line in the baseline and
+  one line per file in `changed`, so all its files were reported as the run's.
+- **Tests restored and added** (22): log-row errors (column count, non-integer human minutes),
+  crossing midnight, non-row lines, `parseIdle`; `changed` against a real `git init` folder; the
+  abandoned-lock race (deterministic, and with two real processes).
+- **Deny `Edit(/scripts/handoff.mjs)`.** The script may run without asking, so Claude's file tools may
+  not change it. Per the permissions docs an `Edit` rule covers Write/NotebookEdit too, and a
+  `Write(path)` rule matches nothing — so there is no `Write(...)` line. docs/04: "safe as long as
+  `scripts/handoff.mjs` is not in the diff" (a deny does not stop a process that writes the file itself).
+- `handoff-next`: `git commit -m "…"` only — no heredoc, which may not match `Bash(git commit *)`.
+- **`handoff-init` on an existing install refreshes `.claude/loop.md`** and the kit's npm entries
+  (`handoff:stats`, and `handoff:delay` if present) to point at `handoff.mjs`. What it overwrites is
+  kept as `<file>.bak`.
+- `lock` accepts only a whole id (`AB-07`), not any text that contains one.
+- CHANGELOG/docs: the allow list is 14 lines (13 with `push=no`), not 12.
+
+
 ## v1.3.0
 
 **Why:** in v1.2.x the skills ran shell blocks (`echo`, `printf`, `mv`, `rm`, `date`, `stat`, `sed`…).
@@ -17,7 +44,7 @@ prompts — and in a loop, with nobody there to approve, the run stalled.
   not deleted. `npm run handoff:stats` → `node scripts/handoff.mjs stats`.
 - **All four skills call only that script, git and npm.** The reviewer agent uses `Read`/`Grep`/`Glob`,
   read-only git and `handoff.mjs changed` — no `cat`/`stat`/`ls`.
-- **Allow list: 12 lines** instead of 30, one rule for the whole mechanism:
+- **Allow list: 14 lines** (13 with `push=no`) instead of 31, one rule for the whole mechanism:
   `Bash(node scripts/handoff.mjs *)` (exact path — `node *handoff.mjs *` would also match
   `node -e "<code>" handoff.mjs x`). `npm run *` / `npx --no-install *` are marked "convenient, not
   safe" in docs/04.

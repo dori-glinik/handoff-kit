@@ -28,13 +28,14 @@ import {
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.3.1";
 export const ABANDONED_SEC = 1800; // a lock with no heartbeat for 30 min is abandoned
 export const BUSY_DELAY_SEC = 120;
 export const IDLE_DELAYS_SEC = [600, 1200, 2400, 3600];
 export const LOG_COLUMNS = 9; // | ID | מודול | התחלה | סיום | סטטוס | ממצאים | אנוש (דק) | סיכום בשורה | קבצים |
 const FINAL = new Set(["done", "partial", "blocked"]);
 const ID_RE = /[A-Z][A-Z0-9]*-[0-9]+[a-z]?/;
+const STALE_KEEP_SEC = 3600; // lock.stale-* files (abandoned locks moved aside) are deleted after an hour
 const ROW_RE = /^\|\s*[A-Z][A-Z0-9]*-\d+[a-z]?\s*\|/;
 
 // ---------- small helpers ----------
@@ -165,11 +166,11 @@ export function lockAge(root, nowSec = Math.floor(Date.now() / 1000)) {
   return nowSec - Math.max(mtimeSec(H(root, "lock")), mtimeSec(H(root, "status")));
 }
 
-function createLockFile(root, obj) {
+function createLockFile(root, obj, text = null) {
   // 'wx' = create, fail if it exists. Atomic on every OS: of two sessions arriving together, one wins.
   const fd = openSync(H(root, "lock"), "wx");
   try {
-    writeSync(fd, `${JSON.stringify(obj)}\n`);
+    writeSync(fd, text ?? `${JSON.stringify(obj)}\n`);
   } finally {
     closeSync(fd);
   }
@@ -182,16 +183,40 @@ function createLockFile(root, obj) {
  *   abandoned→taken   — it belonged to a dead run (30+ min without a heartbeat, or empty) — taken
  *   held by other     — a live run of another session holds it; do nothing
  */
-export function takeLock(root, id, file, me, nowSec = Math.floor(Date.now() / 1000)) {
+export function takeLock(root, id, file, me, nowSec = Math.floor(Date.now() / 1000), hooks = {}) {
   mkdirSync(H(root), { recursive: true });
+  const raw = readOr(H(root, "lock"));
   const cur = readLock(root);
   let how = "ok";
   if (cur !== null) {
     if (cur.session && cur.session === me) return { result: "resumed", lock: cur };
     if (cur.session && lockAge(root, nowSec) < ABANDONED_SEC) return { result: "held by other", lock: cur };
-    unlinkSync(H(root, "lock"));
+    // Move the abandoned lock aside with ONE atomic rename. Of two sessions doing this together,
+    // exactly one rename succeeds; the other gets ENOENT and backs off. Deleting and re-creating
+    // (unlink + create) would let the second one delete the lock the first had just created.
+    //   The rename moves whatever is there NOW. If another session already finished its takeover
+    //   between our read and our rename, we moved ITS fresh lock: we compare the text we judged
+    //   abandoned with the text we moved, and if they differ we put its lock back and back off.
+    hooks.beforeTakeover?.(); // tests only: lets a test run the other session inside this window
+    const aside = H(root, `lock.stale-${String(me).replace(/[^A-Za-z0-9_-]/g, "_")}-${nowSec}`);
+    try {
+      renameSync(H(root, "lock"), aside);
+    } catch {
+      return { result: "held by other", lock: readLock(root) ?? cur }; // someone else took it first
+    }
+    const moved = readOr(aside);
+    if (moved !== raw) {
+      try {
+        createLockFile(root, null, moved); // give the other session its lock back
+        unlinkSync(aside);
+      } catch {
+        /* a third session created a lock meanwhile; ours stays aside and is cleaned up after an hour */
+      }
+      return { result: "held by other", lock: readLock(root) ?? {} };
+    }
     how = "abandoned→taken";
   }
+  cleanStale(root, nowSec);
   const lock = { session: me, id, file, started: stamp(new Date(nowSec * 1000), true) };
   try {
     createLockFile(root, lock);
@@ -201,6 +226,23 @@ export function takeLock(root, id, file, me, nowSec = Math.floor(Date.now() / 10
   const back = readLock(root);
   if (!back || back.session !== me) return { result: "held by other", lock: back ?? {} };
   return { result: how, lock };
+}
+
+/** Delete lock.stale-* files older than an hour. Quiet: a failure here never stops a run. */
+function cleanStale(root, nowSec) {
+  let names = [];
+  try {
+    names = readdirSync(H(root)).filter((n) => n.startsWith("lock.stale-"));
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    try {
+      if (nowSec - mtimeSec(H(root, n)) > STALE_KEEP_SEC) unlinkSync(H(root, n));
+    } catch {
+      /* another session may have deleted it */
+    }
+  }
 }
 
 export function writeStatus(root, line) {
@@ -214,9 +256,11 @@ function appendLogRow(root, row) {
   appendFileSync(p, (text && !text.endsWith("\n") ? "\n" : "") + row + "\n");
 }
 
-function writeBaseline(root) {
+export function writeBaseline(root) {
   const head = (git(root, ["rev-parse", "HEAD"]) ?? "none").trim();
-  const st = git(root, ["status", "--porcelain"]) ?? "";
+  // --untracked-files=all, exactly like changedFiles: otherwise an untracked folder is one line
+  // here ("?? dir/") and one line per file there, and every file in it looks new.
+  const st = git(root, ["status", "--porcelain", "--untracked-files=all"]) ?? "";
   writeFileSync(
     H(root, "baseline.txt"),
     `HEAD=${head}\nSTARTED=${stamp(new Date(), true)}\n--- git status --porcelain לפני הריצה ---\n${st}`,
@@ -459,7 +503,7 @@ export function main(argv, root = process.cwd(), env = process.env) {
     }
     case "lock": {
       const [id, file] = args;
-      if (!id || !file || !ID_RE.test(id)) {
+      if (!id || !file || !new RegExp(`^${ID_RE.source}$`).test(id)) {
         say("שימוש: node scripts/handoff.mjs lock <ID> <קובץ הפרומפט>");
         return 2;
       }

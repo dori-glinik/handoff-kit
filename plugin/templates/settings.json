@@ -12,7 +12,8 @@
       "Bash(rm -fr*)",
       "Read(.env*)",
       "Read(**/.env*)",
-      "Bash(cat .env*)"
+      "Bash(cat .env*)",
+      "Edit(/scripts/handoff.mjs)"
     ]
   }
 }

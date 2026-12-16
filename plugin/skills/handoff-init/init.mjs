@@ -115,9 +115,24 @@ else {
   done.push("CLAUDE.md (נוסף סעיף handoff)");
 }
 
-// 6. review rules, loop.md.
+// Kit files that a re-run REFRESHES (they belong to the kit, and older versions name scripts that
+// no longer exist). Whatever is overwritten is kept first as <file>.bak.
+const refresh = (rel, content) => {
+  const p = join(root, rel);
+  if (!existsSync(p)) {
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, content);
+    return done.push(rel);
+  }
+  if (read(p) === content) return skipped.push(`${rel} (כבר בגרסה הנוכחית)`);
+  copyFileSync(p, `${p}.bak`);
+  writeFileSync(p, content);
+  done.push(`${rel} (עודכן לגרסת ה-plugin; הקודם ב-${rel}.bak)`);
+};
+
+// 6. review rules (the project's own — never overwritten), loop.md (the kit's — refreshed).
 writeIfMissing(".claude/review-rules.md", read(join(T, "review-rules.md")));
-writeIfMissing(".claude/loop.md", read(join(T, "loop.md")));
+refresh(".claude/loop.md", read(join(T, "loop.md")));
 
 // 7. The handoff script — ALWAYS refreshed: it belongs to the kit, not to the project, and the
 //    skills of this plugin version expect this version of it. The allow list names this exact path.
@@ -139,15 +154,26 @@ if (existsSync(pj)) {
   const pkg = JSON.parse(read(pj));
   pkg.scripts ??= {};
   let changed = false;
-  for (const [name, cmd] of [["handoff:stats", "node scripts/handoff.mjs stats"]]) {
-    if (pkg.scripts[name]) skipped.push(`package.json ("${name}" כבר קיים)`);
+  // The kit's npm entries. handoff:stats is added; handoff:delay (from 1.2.2) is only refreshed if
+  // it is there — both now point at handoff.mjs instead of the old scripts.
+  for (const [name, cmd, addIfMissing] of [
+    ["handoff:stats", "node scripts/handoff.mjs stats", true],
+    ["handoff:delay", "node scripts/handoff.mjs delay", false],
+  ]) {
+    const cur = pkg.scripts[name];
+    if (cur === cmd) skipped.push(`package.json ("${name}" כבר בגרסה הנוכחית)`);
+    else if (cur === undefined && !addIfMissing) continue;
     else {
       pkg.scripts[name] = cmd;
       changed = true;
-      done.push(`package.json (נוסף "${name}")`);
+      done.push(`package.json (${cur === undefined ? "נוסף" : "עודכן"} "${name}"${cur === undefined ? "" : `, היה: ${cur}`})`);
     }
   }
-  if (changed) writeFileSync(pj, JSON.stringify(pkg, null, 2) + "\n");
+  if (changed) {
+    copyFileSync(pj, `${pj}.bak`);
+    writeFileSync(pj, JSON.stringify(pkg, null, 2) + "\n");
+    done.push("package.json.bak (גיבוי לפני העדכון)");
+  }
 }
 
 console.log("נוצר/עודכן:");
