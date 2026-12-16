@@ -30,7 +30,7 @@ import {
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const VERSION = "1.4.0";
+export const VERSION = "1.4.1";
 export const ABANDONED_SEC = 1800; // a lock with no heartbeat for 30 min is abandoned
 export const BUSY_DELAY_SEC = 120;
 // Fallback ladder (delay without --wait), by the time since the last activity — not by a count of
@@ -451,15 +451,18 @@ const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0
 
 /**
  * delay --wait: stay in this process until there is something to run, then exit at once.
- * Checks every `pollSec`: a pending prompt (countPending) or a new file in the queue ⇒ "WAKE
- * pending=N". Nothing within `maxSec` ⇒ "WAIT-TIMEOUT". Already pending ⇒ WAKE with no wait.
+ * Checks every `pollSec`: a pending prompt (countPending) or a new queue file with an id in its first
+ * line ⇒ "WAKE pending=N". Nothing within `maxSec` ⇒ "WAIT-TIMEOUT". Already pending ⇒ WAKE with no
+ * wait. A file with no id (half-written, or broken) never wakes it: otherwise a tick that ended in
+ * ERROR on that file would wake at once, hit the same ERROR, and spin. The file still gets its ERROR
+ * from `pick` on the next tick — the user has to hear about it.
  */
 export function waitForPrompt(root, { maxSec = WAIT_MAX_SEC, pollSec = WAIT_POLL_SEC, now = () => Date.now() } = {}) {
   const t0 = now();
   const before = new Set(queueNames(root));
   const check = () => {
     const n = countPending(root);
-    const fresh = queueNames(root).some((f) => !before.has(f));
+    const fresh = queueNames(root).some((f) => !before.has(f) && idOfPrompt(readOr(H(root, "queue", f), "")));
     return n > 0 || fresh ? `WAKE pending=${n}` : null;
   };
   let hit = check();

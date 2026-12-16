@@ -195,6 +195,25 @@ test("delay --wait: a file written to the queue while waiting ⇒ WAKE within on
   assert.ok(took < 5000, `woke after ${took} ms`);
 });
 
+test("delay --wait: a file with no id written while waiting does NOT wake it (no ERROR spin)", async () => {
+  const r = repo();
+  const script = fileURLToPath(new URL("./handoff.mjs", import.meta.url));
+  const child = spawn(process.execPath, [script, "delay", "--wait", "--max=4", "--poll=1"], { cwd: r, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  setTimeout(() => writeFileSync(join(r, ".handoff", "queue", "broken.md"), "# בלי מזהה\n"), 1500);
+  const code = await new Promise((res) => child.on("close", res));
+  assert.equal(code, 0);
+  assert.equal(out.trim(), "WAIT-TIMEOUT");
+  assert.equal(pick(r).kind, "error", "pick still reports the broken file");
+});
+
+test("delay --wait: an hour quiet ⇒ 'לולאה ישנה' is written from inside --wait too", () => {
+  const r = quietRepo(120);
+  assert.equal(main(["delay", "--wait", "--max=1", "--poll=1"], r), 0);
+  assert.match(readFileSync(join(r, ".handoff", "status"), "utf8"), /^לולאה ישנה · \d\d:\d\d\n$/);
+});
+
 test("delay --wait: junk --max is a usage error, not a wait", () => {
   assert.equal(main(["delay", "--wait", "--max=abc"], repo()), 2);
 });

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.1
+
+- `delay --wait` ignores queue files with no id in their first line (half-written or broken): they
+  never wake it. A tick that ends in `ERROR` (like `STOP`) runs plain `delay`, not `--wait` — no spin.
+- Tests: no WAKE on a file with no id written during the wait; "לולאה ישנה" written from inside `--wait`.
+- The skill's STOP line now matches the wait section; the diagram in `01-how-it-works` no longer says "every 2 minutes".
+
 ## v1.4.0
 
 - **`delay --wait`** — the loop waits for a prompt inside the process: it checks every 15 s
